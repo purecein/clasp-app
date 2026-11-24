@@ -2,16 +2,21 @@
 //  ClaspApp.swift
 //  Clasp
 //
-//  Created by Hojun Lee on 11/24/26.
-//
 
 import SwiftUI
 
 @main
 struct ClaspApp: App {
+    @State private var accessibility = AccessibilityPermission()
+
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        MenuBarExtra("Clasp", systemImage: "keyboard") {
+            MenuBarContent(accessibility: accessibility)
+        }
+        .menuBarExtraStyle(.menu)
+
+        Settings {
+            SettingsView()
         }
     }
 }
