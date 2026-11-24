@@ -11,6 +11,7 @@ import SwiftUI
 struct MenuBarContent: View {
     let accessibility: AccessibilityPermission
     let keypad: KeypadInputModel
+    let p1b: P1bTestModel
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -37,6 +38,10 @@ struct MenuBarContent: View {
             set: { keypad.setDiagnostics($0) }
         ))
         .help("입력 차단이 켜져 있을 때만 키 이벤트 로그가 남습니다")
+
+        Divider()
+
+        P1bTestMenu(model: p1b)
 
         Divider()
 

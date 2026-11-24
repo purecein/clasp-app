@@ -101,11 +101,46 @@
 2e4e5e2
 
 ### 한 일
+- 파일(앱 타깃 Clasp/Domain, UI):
+  - `KeystrokePlan.swift`: `KeyModifier`, `KeyCombo`, `KeystrokePlanner.plan`(순수), `KeyCodeTable`(영문자 a-z, 숫자 0-9의 kVK_ANSI_*).
+  - `MenuNavigation.swift`: `MenuNavigator` 프로토콜(추상 메뉴 트리), `MenuPathResolver.resolve`, `MenuLookupError`, `MenuDumper`(들여쓰기 줄 목록).
+  - `P1bActionExecutor.swift`: "P1b 시험용, P6에서 ActionExecutor로 발전" 주석. `ActionResult`/`ActionFailure`(종류·메시지·위치), `P1bActionExecutor`(execute, dumpMenu), `AXMenuNavigator`(AX 구현).
+  - `P1bTestConfig.swift`: `p1b-test.json` Codable 모델과 저장소(없으면 예시 생성).
+  - `P1bTestModel.swift`(@MainActor @Observable), `UI/P1bTestMenu.swift`: 메뉴바 "P1b 시험" 하위 메뉴(마지막 결과 줄, 항목별 "즉시 실행"/"3초 뒤 실행", "메뉴 구조 덤프" 앱 목록, "설정 파일을 Finder에서 보기"). `ClaspApp`/`MenuBarContent`에 연결.
+  - 테스트 타깃 `ClaspTests`(새로 추가, 앱 호스트) + `KeystrokePlanTests`, `MenuPathResolverTests`. 공유 스킴 Clasp의 Testables에 추가.
+- 첫 번째 인스턴스 기준: 종료 중(isTerminated) 제외 후 launchDate가 가장 이른 것, launchDate가 없거나 같으면 배열 순서가 앞인 것. 근거: `runningApplications(withBundleIdentifier:)`의 배열 순서가 문서화돼 있지 않아 "먼저 실행된 인스턴스"를 명시 기준으로 삼았다. 실행 중이 아니면 "실행 중 아님" 실패(앱 실행 안 함).
+- 이벤트 소스: `CGEventSource(stateID: .privateState)`. 근거: 실제 키보드의 수정키 상태(hidSystemState)와 섞이지 않고, 보낸 이벤트가 시스템 전역 키 상태를 바꾸지 않는다. 플래그는 이벤트마다 직접 넣는다. 대상 PID로 `postToPid`.
+- 수정키 순서: 수정키 다운(⌘ ⌥ ⇧ ⌃ 고정 순서, 입력 순서 무관, 중복 제거; 이벤트마다 누적 플래그) -> 주 키 다운(전체 플래그) -> 주 키 업(전체 플래그) -> 수정키 업(역순, 플래그가 하나씩 줄어듦). 수정키 이벤트는 실제 하드웨어처럼 type을 flagsChanged로 바꿔 보낸다(왼쪽 수정키 키코드 55/58/56/59). flagsChanged로 바꾸는 것이 수신 앱에서 필요한지/해로운지는 [미확인].
+- 키 이름 표는 영문자·숫자뿐. kVK_ANSI_*는 자판 위치 기준이라 QWERTY가 아닌 자판 배열에서 같은 글자가 나오는지는 [미확인].
+- 메뉴 탐색: AXUIElementCreateApplication(pid) -> kAXMenuBarAttribute -> AXMenuBarItem 제목 일치 -> 자식 중 AXMenu -> 자식 AXMenuItem 제목 일치 -> ... 마지막에 kAXPressAction. 제목은 정확히 일치(공백·"…" 정규화 없음). 오류 형식(`MenuLookupError.message`, 로그·마지막 결과에 그대로 표시):
+  - 못 찾음: `N번째 단계 "제목" 없음. 보이는 항목: [a, b, c]` (N은 1부터, 구분선 제외)
+  - 비활성(중간·마지막 모두, 누르지 않음): `N번째 단계 "제목" 비활성`
+  - AX 오류: `N번째 단계 "제목" AX 오류 <AXError 코드> (속성 <속성명>)`, AXPress 실패는 `AXPress AX 오류 <코드>`
+  - 결과 한 줄: `실패 - <종류> (<N번째 단계>): <메시지>`. 종류: 손쉬운 사용 권한 없음 / 실행 중 아님 / 잘못된 동작 설정 / 이벤트 생성 실패 / 메뉴 항목 없음 / 메뉴 항목 비활성 / AX 오류.
+- AX 타임아웃: 앱 요소와 거기서 꺼낸 모든 자식 요소에 `AXUIElementSetMessagingTimeout` 2초. 파생 요소에 앱 요소 설정이 상속되는지 확인하지 못해 각각 설정했다.
+- 스레드: 메뉴 탐색·덤프는 물론 키 전송도 `@concurrent` 함수 안에서 실행해 메인 스레드를 막지 않는다(AX는 응답 없는 앱에서 타임아웃까지 블록될 수 있고 메뉴 덤프는 수백 번 IPC). AXUIElement는 그 함수 안에서만 만들고 쓰며 Sendable 값(ActionResult)만 돌려준다. UI 갱신은 @MainActor 모델에서.
+- 활성화 금지: activate, open, NSWorkspace 실행, AXRaise, kAXFrontmost 설정 코드 없음(grep으로 확인). 예외는 "설정 파일을 Finder에서 보기"의 `activateFileViewerSelecting`(Finder용, 대상 앱 아님).
+- 손쉬운 사용 권한 없음(AXIsProcessTrusted false)이면 이벤트·AX 모두 보내지 않고 "손쉬운 사용 권한 없음" 실패. 코드로만 확인(이 Mac은 이미 허용).
+- 로그(action): `동작 이름= 종류= bundleId= pid= 결과=`(성공 info, 실패 error, privacy .public), 메뉴 덤프는 `메뉴 <들여쓴 제목> [비활성] [단축키]` 줄.
+- 시험 설정 파일 `~/Library/Application Support/Clasp/p1b-test.json`: `{"items":[{"name","bundleId","kind":"keystroke|menu","keyCombo":{"key","modifiers":[...]},"menuPath":[...]}]}`. 수정키 이름은 cmd/option/shift/control(별칭 command, opt, alt, ctrl). 없으면 예시 4개(Logic Pro ⌘B, Logic Pro ⌥⌘E, Lightroom Classic ⌘⇧E, Lightroom Classic 메뉴 `["File","Export with Preset","<프리셋명>"]`) 생성. 메뉴를 열 때마다 다시 읽고, 파싱 오류는 "마지막 결과" 줄과 error 로그에 표시.
+- bundleId 확인(mdls와 Info.plist CFBundleIdentifier 둘 다): Logic Pro 13.0 = `com.apple.logic10`, Lightroom Classic 16.0.1 = `com.adobe.LightroomClassicCC7`. 둘 다 /Applications에 설치돼 있고 지시한 값과 같다.
+- 메뉴 이름 언어는 [미확인]: 이 Mac의 시스템 언어는 ko-KR이고 Lightroom Classic 번들에 ko.lproj가 있어 메뉴가 한국어일 수 있다(Finder 덤프는 한국어로 나왔다). 예시의 "File", "Export with Preset"이 안 맞으면 못 찾음 오류의 "보이는 항목" 목록으로 실제 이름을 확인한다.
+- 테스트 방식 판단: 앱 타깃 호스트 테스트 타깃 `ClaspTests`를 추가했다(ClaspDevice로 옮기지 않음). 근거: 시험 코드는 P6 ActionExecutor의 바탕으로 앱 타깃 Domain에 두기로 했고, 순수 부분(키 조합 -> 이벤트 순서, 메뉴 경로 탐색·덤프를 추상 트리에 대해)은 AX 없이 검증할 수 있다. 테스트 데이터에 장치 바이트 없음(키코드는 시스템 상수, 메뉴는 가짜 트리). 호스트 테스트라 `xcodebuild test`가 Clasp 앱을 띄우며 이때 p1b-test.json도 생성된다. 새 프로젝트 형식에서 테스트 타깃 추가는 ClaspDeviceTests 항목을 본떠 TEST_HOST/BUNDLE_LOADER를 지정했다.
+- 빌드·테스트 성공(테스트 26개: 기존 10 + 신규 16, 신규 중 KeystrokePlan 6, MenuPathResolver 10). Swift 6 경고 없음(AppIntents 메타데이터 건너뜀 메시지 제외).
+- 실행 확인: 앱을 실행해 p1b-test.json 생성 확인(내용 예시 4개). System Events(osascript)로 메뉴를 눌러 "메뉴 구조 덤프 > Finder"를 실행해 action 로그에 `메뉴 덤프 시작 bundleId=com.apple.finder 줄=298`과 한국어 메뉴 트리(Apple > 최근 사용 항목 ... 하위 메뉴, 구분선 `---`, `[비활성]`)가 남는 것을 확인. "Logic Pro ⌘B > 즉시 실행"을 눌러 Logic Pro 미실행 상태에서 `실패 - 실행 중 아님` 결과와 로그를 확인. 확인 후 앱 종료. 못 한 것: Logic Pro·Lightroom Classic 실행 상태의 키 조합·메뉴 실행(앱을 실행하지 않았다, 관문 항목), 단축키 문자 표기(`[⌘W]` 등) 실제 앱 확인은 로그에서 일부만 확인, 손쉬운 사용 권한 없음 경로, 3초 뒤 실행.
 
 ### 설계와 달라진 점
+- 없음. 설계 D2·5.3·7장대로 구현. 추가한 것: 앱 타깃 테스트 타깃 `ClaspTests`(위 판단), 수정키를 flagsChanged로 보내는 선택(설계에 규정 없음).
 
 ### 사용자 확인 필요 항목
+- docs/gates/P1b-result.md: 앱 × 시험 항목 × 앞/뒤 표(동작 실행됨 O/X, 앱이 앞으로 나옴 O/X), 앱별 메뉴 언어, Lightroom Classic File / Export with Preset 실제 이름(메뉴 덤프), 비고.
+- 시험 전에 p1b-test.json의 `<프리셋명>`을 실제 프리셋 이름으로 고칠 것. 메뉴가 한국어면 경로도 한국어로.
+- 새 ClaspTests 타깃과 스킴 변경 승인.
+- 빌드 후 손쉬운 사용 권한이 유지되는지(서명 동일 여부).
 
 ### 다음 단계로 넘길 것
+- 관문 결과에서 안 되는 동작이 있으면 그 처리 방식을 이 단계에서 다시 정한다(10장 P1b 행). 키 조합이 뒤에 있는 앱에 안 들어가면 menu 동작 우선 등으로 설계 5.3 수정.
+- P6 ActionExecutor로 발전시킬 때: keySequence(지연 포함), 설정 파일(config.json)로 통합, 실패 알림(D13/7장), 같은 bundleId 첫 인스턴스 기준 유지, 자판 배열 의존 해결(키 이름 표 확장 포함).
+- 메뉴 탐색의 제목 일치는 정확 일치. 다국어·동적 메뉴(Lightroom 프리셋) 대응은 관문 결과를 보고 결정.
 
 ### 검증 결과
