@@ -19,7 +19,7 @@
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/Clasp.app", "id": "48B51CE730B5C97C006BD9E9", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/ClaspDevice.framework", "id": "48C9290130B5CB850005C63D", "type": "wrapper.framework", "index": false, "target-membership": [ "ClaspDeviceTests/frameworks" ] },
+        { "path": "<PRODUCTS>/ClaspDevice.framework", "id": "48C9290130B5CB850005C63D", "type": "wrapper.framework", "index": false, "target-membership": [ "ClaspDeviceTests/frameworks", "Clasp/frameworks" ] },
         { "path": "<PRODUCTS>/ClaspDeviceTests.xctest", "id": "48C9290930B5CB850005C63D", "type": "wrapper.cfbundle", "index": false },
       ],
     },
@@ -30,6 +30,9 @@
       "id": "48B51CE630B5C97C006BD9E9",
       "product": "Products/Clasp.app",
       "product-type": "application",
+      "dependencies": [
+        "ClaspDevice",
+      ],
       "build-phases": [
         "compile-sources",
         "frameworks",
@@ -84,6 +87,7 @@
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "INSTALL_PATH": "$(LOCAL_LIBRARY_DIR)/Frameworks",
+        "MACH_O_TYPE": "staticlib",
         "LD_RUNPATH_SEARCH_PATHS": [
           "@executable_path/Frameworks",
           "@loader_path/Frameworks",

@@ -4,11 +4,13 @@
 //
 
 import AppKit
+import ClaspDevice
 import OSLog
 import SwiftUI
 
 struct MenuBarContent: View {
     let accessibility: AccessibilityPermission
+    let keypad: KeypadInputModel
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -18,6 +20,22 @@ struct MenuBarContent: View {
             accessibility.request()
         }
         .disabled(accessibility.isTrusted)
+
+        Divider()
+
+        Text(keypadText)
+        Text("A: \(registryText(keypad.ids.a))  B: \(registryText(keypad.ids.b))")
+        Text(blockingText)
+
+        Toggle("입력 차단", isOn: Binding(
+            get: { keypad.blockingEnabled },
+            set: { keypad.setBlocking($0) }
+        ))
+        Toggle("진단 로그", isOn: Binding(
+            get: { keypad.diagnosticsEnabled },
+            set: { keypad.setDiagnostics($0) }
+        ))
+        .help("입력 차단이 켜져 있을 때만 키 이벤트 로그가 남습니다")
 
         Divider()
 
@@ -35,5 +53,25 @@ struct MenuBarContent: View {
             NSApp.terminate(nil)
         }
         .keyboardShortcut("q")
+    }
+
+    private var keypadText: String {
+        keypad.ids.isEmpty ? "키패드: 찾지 못함" : "키패드: 찾음"
+    }
+
+    private func registryText(_ id: UInt64?) -> String {
+        id.map { "0x" + String($0, radix: 16) } ?? "-"
+    }
+
+    private var blockingText: String {
+        switch keypad.status {
+        case .active: "입력 차단: 동작 중"
+        case .off: "입력 차단: 꺼짐"
+        case .tapCreationFailed:
+            keypad.isAccessibilityTrusted
+                ? "입력 차단: 이벤트 탭 생성 실패"
+                : "입력 차단: 손쉬운 사용 권한 없음(탭 생성 실패)"
+        case .symbolsMissing: "입력 차단: 비공개 심볼 없음(꺼짐)"
+        }
     }
 }

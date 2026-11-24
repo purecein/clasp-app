@@ -5,6 +5,7 @@
 
 import AppKit
 import ApplicationServices
+import ClaspDevice
 import Observation
 import OSLog
 

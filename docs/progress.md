@@ -40,3 +40,46 @@
 - 명령줄 clean build·test 성공. Info.plist(LSUIElement, 최소 27.0), 서명(Apple Development, 9A24SJT32H), Sandbox 엔타이틀먼트 없음 확인
 - 메뉴를 열 때마다 손쉬운 사용 상태가 갱신되는지는 코드로만 확인함. 실행 확인은 관문 사용자 확인 3에서 한다
 
+
+## P1 D1 확인: EventSuppressor 프로토타입
+
+### 시작 커밋
+801c906
+
+### 한 일
+- ClaspDevice 모듈(기본 격리 없음)에 추가
+  - `Logging.swift`: Logger.device/input/action/led/ui를 public으로 정의(앱의 Clasp/Logging.swift 삭제, 앱은 `import ClaspDevice`). 진단 값은 `privacy: .public`.
+  - `SuppressionPolicy.swift`: `KeypadRegistryIDs`, `SuppressionPolicy.evaluate`(순수 함수), `KeypadIDStore`(Mutex 보호, 장치 포인터 -> 인터페이스·registry ID).
+  - `KeypadFinder.swift`: 임시 장치 찾기("P3에서 DeviceCatalog로 바뀐다" 주석). IOHIDManager로 VID 0x8089/PID 0x0008 매칭, A(0x01/0x06)·B(0xFF00/0x01)를 PrimaryUsagePage/PrimaryUsage로 구분, `IOHIDDeviceGetService` -> `IORegistryEntryGetRegistryEntryID`. 연결·해제 콜백으로 갱신. 독점 옵션 없음. Open 결과가 0xe00002c5면 Karabiner Modify events 안내를 device 로그로 남김(코드 있음, 아래 Open 결과 참고).
+  - `EventSuppressor.swift`: 활성(.defaultTap) CGEventTap(keyDown/keyUp/flagsChanged). 비공개 심볼 2개는 이 파일 안에서만 dlsym(RTLD_DEFAULT)으로 찾고, 없으면 탭을 만들지 않으며 status `.symbolsMissing`. IOHID 이벤트 복사본(+1)은 `Unmanaged<AnyObject>.release()`로 해제. tapDisabledByTimeout/UserInput은 tapEnable로 다시 켜고 warning 로그. stop()은 탭 비활성화, run loop source 제거, CFMachPort invalidate, refcon release. 알 수 없는 sender(0 또는 IOHID 이벤트 없음)로 통과한 개수를 세어 stop 때 로그(7장).
+  - `InputAccess.swift`: IOHIDCheckAccess(ListenEvent)와 CGPreflightListenEventAccess 조회(요청은 하지 않음).
+  - 단위 테스트 `SuppressionPolicyTests`(Swift Testing): sender 0, IOHID 이벤트 없음, 불일치, A 일치, B 일치, 장치 ID 없음, 한쪽 인터페이스만 있음, store 추가·제거. 값은 기호적 정수.
+- 앱: `Clasp/Domain/KeypadInputModel.swift`(@MainActor @Observable)가 finder와 suppressor를 소유. 메뉴에 키패드 찾음 여부, A/B registry ID(16진), 차단 상태 문구(동작 중 / 손쉬운 사용 권한 없음(탭 생성 실패) / 이벤트 탭 생성 실패 / 비공개 심볼 없음 / 꺼짐), "입력 차단" 토글(기본 켬, 저장 안 함), "진단 로그" 토글(기본 끔). 메뉴를 열 때(`NSMenu.didBeginTrackingNotification`) 장치 ID·권한·탭 상태를 다시 읽고, 차단이 켜져 있는데 탭이 없으면 탭 생성을 다시 시도한다(폴링 없음). 종료 알림(`willTerminateNotification`)에서 탭과 IOHIDManager를 정리.
+- 진단 로그 한 줄(input, info): `key type keyCode sender A B matchA matchB action=drop|pass`.
+- docs/gates/P1-result.md 양식 작성.
+
+### 확인한 것 (실행 결과, 키는 누르지 못함)
+- 빌드·테스트: CLAUDE.md의 명령 둘 다 성공, Swift 6 경고 없음(AppIntents 메타데이터 추출 건너뜀 메시지만 있음).
+- 키패드가 연결된 상태로 앱을 실행: 장치 연결 콜백으로 interface=B registryID=0x100003768, interface=A registryID=0x100003769를 얻음(이번 연결 기준, 재연결하면 바뀔 수 있음).
+- **IOHIDManagerOpen 필요 여부: 필요 없음.** Open을 호출하지 않아도 매칭 콜백으로 A·B 모두 열거되고 registry ID를 얻음. P1은 입력 리포트를 읽지 않으므로 앱은 Open을 호출하지 않는다(`KeypadFinder(openManager: false)`). Open을 호출한 실행도 성공(0x00000000, Karabiner 영향 없는 상태)이었고 열거 결과는 같음. P2에서 B의 입력 리포트를 받으려면 Open이 필요할 것이므로 그때 Karabiner Modify events 안내(코드는 있음)가 의미를 가짐. 0xe00002c5 경로 자체는 이번에 재현하지 못함(Karabiner 설정을 바꾸지 않음).
+- **탭 위치: cghidEventTap.** 근거: (1) 키보드 이벤트가 HID 시스템에서 CGEvent로 만들어지는 가장 앞 지점이라 원래 IOHIDEvent(sender ID 포함)가 붙어 있을 가능성이 가장 높고, (2) 여기서 버리면 세션 이후의 모든 소비자(앱, 다른 세션 탭)에 안 보임. 확인: root 없이, 손쉬운 사용 권한만으로 `.defaultTap` 생성에 성공(cgSessionEventTap도 성공). 단 sender ID가 실제로 유지되는지는 키를 눌러 봐야 알 수 있어 미확인(관문 항목 1). 0이면 cgSessionEventTap(`EventSuppressor.init(location: .session)`)으로 바꿔 비교한다.
+- **권한 실행 결과**(이 Mac, 이미 권한을 준 상태의 실행): 손쉬운 사용 AXIsProcessTrusted=true, IOHIDCheckAccess(ListenEvent)=0(granted), CGPreflightListenEventAccess=true, 탭 생성 성공. 화면은 보지 못해 프롬프트가 떴는지는 모름. 입력 모니터링을 별도로 요청해야 하는지는 이 Mac이 이미 granted 상태라 판단할 수 없음(TCC를 초기화하지 않았다). 그래서 메뉴에 입력 모니터링 요청 항목은 두지 않았고 상태만 로그(input)로 남긴다. 권한 없음(탭 생성 실패) 경로의 메뉴 문구는 코드로만 확인.
+- 동시성: IOHIDManager와 탭의 run loop source를 모두 메인 런루프(common modes)에 등록하므로 콜백은 메인 스레드에서 불린다. 그래도 콜백이 만지는 공유 상태(registry ID, 진단 플래그, 카운터, 탭 포트)는 전부 Mutex(Synchronization)로 보호하고 콜백은 `@MainActor` 타입을 건드리지 않는다. 생명주기(start/stop)는 `@MainActor`. 콜백 refcon은 `Unmanaged.passRetained`로 넘기고 stop에서 release(탭 생성 실패 때도 release).
+
+### 설계와 달라진 점
+- 앱 타깃이 ClaspDevice를 **정적 링크**한다(framework 타깃에 MACH_O_TYPE=staticlib). 이유: 새 프로젝트 형식(project.xcproj)에서 "Embed Frameworks" 복사 단계를 만드는 방법을 알아내지 못했다(build-phases에 `{ "kind": "copy", ... }`는 파싱되지만 destination 키 이름을 몰라 복사가 일어나지 않음, 문서 없음). 동적 프레임워크로 링크만 하면 실행 시 로드 실패라 정적 프레임워크로 바꿨다. P0 판단(별도 모듈, 기본 격리 없음, 테스트 용이성)은 그대로 유지된다. 동적 임베드를 원하면 Xcode UI에서 Clasp 타깃 > General > Frameworks에 "Embed & Sign"을 지정하고 MACH_O_TYPE을 되돌리면 된다. 사용자 확인 필요.
+- 설계 7장 "HID 열기 실패 0xe00002c5 안내"는 P1에서 Open을 호출하지 않아 앱에서는 실행되지 않는다(코드는 KeypadFinder에 있음).
+
+### 사용자 확인 필요 항목
+- docs/gates/P1-result.md의 5개 항목(키패드 sender ID 0 여부, A/B 일치, Mac 키보드 sender ID, 새어 나온 키, 권한 흐름).
+- 정적 링크로 바꾼 것에 대한 판단(위).
+- 메뉴를 열 때 장치 ID·차단 상태가 갱신되는지, "손쉬운 사용" 권한을 빼고 켠 상태의 문구.
+- 진단 로그는 입력 차단이 켜져 있을 때만 남는다(꺼지면 탭이 없음. 진단 전용 listenOnly 탭은 만들지 않았다).
+
+### 다음 단계로 넘길 것
+- 관문에서 sender ID가 0이거나 A·B와 일치하지 않으면 탭 위치를 session으로 바꿔 비교, 그래도 안 되면 D1 폴백(seize + root 헬퍼)으로 전환하고 5장 재설계.
+- KeypadFinder는 임시 코드(P3 DeviceCatalog로 교체). 장치 선택(D11)은 아직 없고 VID/PID 고정.
+- KeypadInputModel은 Clasp/Domain의 임시 모델(P6 Coordinator에서 대체될 수 있음).
+- P2에서 B의 입력 리포트 수신 시 IOHIDManagerOpen이 필요하며 0xe00002c5 안내 경로가 실제로 쓰임.
+
+### 검증 결과
