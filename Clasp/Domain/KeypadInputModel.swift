@@ -27,6 +27,7 @@ final class KeypadInputModel {
     @ObservationIgnored private let finder: KeypadFinder
     @ObservationIgnored private let suppressor: EventSuppressor
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
+    @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
 
     init() {
         // P1: 열거·콜백에 IOHIDManagerOpen이 필요 없음을 확인했고 입력 리포트도 읽지 않으므로 열지 않는다(progress.md).
@@ -43,16 +44,18 @@ final class KeypadInputModel {
                 self.menuDidOpen()
             }
         })
-        observations.append(Task { [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: NSApplication.willTerminateNotification) {
-                guard let self else { return }
-                self.shutdown()
-            }
-        })
+        // 종료 알림은 동기로 받는다. async 시퀀스는 NSApp.terminate 직후 프로세스가 끝나 실행되지 않는다.
+        // 메인 큐 블록은 알림을 보낸 메인 스레드에서 즉시 실행된다.
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.shutdown() }
+        }
     }
 
     isolated deinit {
         observations.forEach { $0.cancel() }
+        if let terminateObserver { NotificationCenter.default.removeObserver(terminateObserver) }
     }
 
     func setBlocking(_ enabled: Bool) {
