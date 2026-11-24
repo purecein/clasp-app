@@ -94,3 +94,18 @@
 - 2026-11-24 P1-review-3: 통과. A eventServices=0x100003774, B=0x100003776가 ioreg와 같음. 태그 P1-pass를 이 커밋으로 옮김
 - 2026-11-24 관문 2차 확인: 통과(사용자 확인 1~3 정상). 키패드 sender=0x100003774(A의 IOHIDEventService)로 모두 drop, Mac 키보드 0x100001c0c는 pass. 자세한 내용은 docs/gates/P1-result.md
 - 2026-11-24 사용자 확인 4·6 완료: D1은 CGEventTap 방식으로 확정(대조 대상은 IOHIDEventService). P1 관문 종료
+
+## P1b D2 확인: 뒤에 있는 앱으로 동작 보내기
+
+### 시작 커밋
+2e4e5e2
+
+### 한 일
+
+### 설계와 달라진 점
+
+### 사용자 확인 필요 항목
+
+### 다음 단계로 넘길 것
+
+### 검증 결과
