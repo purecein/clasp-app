@@ -12,38 +12,65 @@ public enum KeypadInterface: Sendable, Equatable {
     case b
 }
 
-/// 인터페이스 A, B의 IORegistry entry ID. 없으면 nil.
-public struct KeypadRegistryIDs: Sendable, Equatable {
-    public var a: UInt64?
-    public var b: UInt64?
+/// 인터페이스 하나의 registry ID. device는 IOHIDManager 장치의 서비스(AppleUserHIDDevice),
+/// eventServices는 그 하위의 IOHIDEventService(키 이벤트의 sender ID가 가리키는 대상, 여러 개일 수 있음).
+public struct InterfaceIDs: Sendable, Equatable {
+    public var device: UInt64?
+    public var eventServices: [UInt64]
 
-    public init(a: UInt64? = nil, b: UInt64? = nil) {
+    public init(device: UInt64? = nil, eventServices: [UInt64] = []) {
+        self.device = device
+        self.eventServices = eventServices
+    }
+
+    public var isEmpty: Bool { device == nil && eventServices.isEmpty }
+
+    func match(_ senderID: UInt64) -> SenderMatch {
+        if eventServices.contains(senderID) { return .eventService }
+        if device == senderID { return .device }
+        return .none
+    }
+}
+
+/// sender ID가 무엇과 일치했는지.
+public enum SenderMatch: Sendable, Equatable {
+    case none
+    case device
+    case eventService
+}
+
+/// 인터페이스 A, B의 registry ID.
+public struct KeypadRegistryIDs: Sendable, Equatable {
+    public var a: InterfaceIDs
+    public var b: InterfaceIDs
+
+    public init(a: InterfaceIDs = InterfaceIDs(), b: InterfaceIDs = InterfaceIDs()) {
         self.a = a
         self.b = b
     }
 
-    public var isEmpty: Bool { a == nil && b == nil }
+    public var isEmpty: Bool { a.isEmpty && b.isEmpty }
 }
 
 /// 이벤트 하나에 대한 차단 판정.
 public struct SuppressionVerdict: Sendable, Equatable {
     public var drop: Bool
-    public var matchesA: Bool
-    public var matchesB: Bool
+    public var matchA: SenderMatch
+    public var matchB: SenderMatch
 }
 
-/// 판정 로직(순수 함수). 설계 D1:
-/// - 장치 ID가 하나도 없으면 전부 통과
+/// 판정 로직(순수 함수). 설계 D1(관찰에 따라 대조 대상을 IOHIDEventService까지 넓힘):
+/// - ID가 하나도 없으면 전부 통과
 /// - sender ID가 nil(IOHID 이벤트 없음)이거나 0이면 통과(버리지 않는다)
-/// - sender ID가 A 또는 B의 registry ID와 같으면 버린다
+/// - sender ID가 A 또는 B의 이벤트 서비스 ID, 또는 장치 ID와 같으면 버린다
 public enum SuppressionPolicy {
     public static func evaluate(senderID: UInt64?, ids: KeypadRegistryIDs) -> SuppressionVerdict {
         guard let senderID, senderID != 0, !ids.isEmpty else {
-            return SuppressionVerdict(drop: false, matchesA: false, matchesB: false)
+            return SuppressionVerdict(drop: false, matchA: .none, matchB: .none)
         }
-        let matchesA = ids.a == senderID
-        let matchesB = ids.b == senderID
-        return SuppressionVerdict(drop: matchesA || matchesB, matchesA: matchesA, matchesB: matchesB)
+        let a = ids.a.match(senderID)
+        let b = ids.b.match(senderID)
+        return SuppressionVerdict(drop: a != .none || b != .none, matchA: a, matchB: b)
     }
 }
 
@@ -53,6 +80,7 @@ public final class KeypadIDStore: Sendable {
     private struct Entry {
         var interface: KeypadInterface
         var registryID: UInt64
+        var eventServices: [UInt64] = []
     }
 
     private struct State {
@@ -69,9 +97,10 @@ public final class KeypadIDStore: Sendable {
         state.withLock { state in
             var result = KeypadRegistryIDs()
             for entry in state.devices.values {
+                let ids = InterfaceIDs(device: entry.registryID, eventServices: entry.eventServices)
                 switch entry.interface {
-                case .a: result.a = entry.registryID
-                case .b: result.b = entry.registryID
+                case .a: result.a = ids
+                case .b: result.b = ids
                 }
             }
             return result
@@ -86,6 +115,20 @@ public final class KeypadIDStore: Sendable {
 
     func add(deviceKey: UInt, interface: KeypadInterface, registryID: UInt64) {
         state.withLock { $0.devices[deviceKey] = Entry(interface: interface, registryID: registryID) }
+    }
+
+    /// 현재 저장된 (장치 키, 장치 registry ID) 목록.
+    func deviceEntries() -> [(key: UInt, registryID: UInt64)] {
+        state.withLock { $0.devices.map { ($0.key, $0.value.registryID) } }
+    }
+
+    /// 값이 바뀌었으면 true.
+    func setEventServices(deviceKey: UInt, _ services: [UInt64]) -> Bool {
+        state.withLock { state in
+            guard let entry = state.devices[deviceKey], entry.eventServices != services else { return false }
+            state.devices[deviceKey]?.eventServices = services
+            return true
+        }
     }
 
     func remove(deviceKey: UInt) -> (KeypadInterface, UInt64)? {

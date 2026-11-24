@@ -17,7 +17,8 @@
 device 로그(장치 연결·해제, registry ID)까지 보려면 `category == "input"` 조건을 빼거나 `OR category == "device"`를 붙인다.
 
 로그 한 줄의 형식:
-`key type=<10 keyDown | 11 keyUp | 12 flagsChanged> keyCode=<n> sender=<hex> A=<hex> B=<hex> matchA=<bool> matchB=<bool> action=<drop|pass>`
+`key type=<10 keyDown | 11 keyUp | 12 flagsChanged> keyCode=<n> sender=<hex> A.device=<hex> A.events=<hex,...> B.device=<hex> B.events=<hex,...> matchA=<none|device|eventService> matchB=<none|device|eventService> action=<drop|pass>`
+(device = AppleUserHIDDevice, events = 그 하위 IOHIDEventService. sender는 events와 일치해야 한다)
 
 ## 1. 키패드 키 이벤트의 sender ID가 0이 아닌가
 24키 중 몇 개(수정키가 들어간 키 포함)를 눌러 sender 값을 기록한다.
@@ -71,4 +72,9 @@ device 로그(장치 연결·해제, registry ID)까지 보려면 `category == "
 | Clasp 종료 후 | | |
 
 ## 7. 메모
+- 1차 확인(2026-11-24, 44f1ad1 빌드): 입력 차단을 켰는데도 24키가 모두 입력됨(사용자 확인). 로그 분석(메인 세션):
+  - 키패드 이벤트 sender=0x100003774(0이 아님). A=0x100003769, B=0x100003768과 모두 불일치 → action=pass
+  - ioreg: 0x100003774는 인터페이스 A의 AppleUserHIDDevice(0x100003769) → IOHIDInterface(0x100003773) → **AppleUserHIDEventService**("SayoDevice 6x4F", PrimaryUsage 6)
+  - Mac 키보드 sender=0x100001c0c(키패드와 다름)
+  - 사용자 결정: 대조 대상을 A·B 아래 IOHIDEventService registry ID로 바꿔 다시 확인
 -

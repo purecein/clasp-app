@@ -199,8 +199,10 @@ private final class TapContext: Sendable {
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             Logger.input.info("""
                 key type=\(type.rawValue, privacy: .public) keyCode=\(keyCode, privacy: .public) \
-                sender=\(hex(sender), privacy: .public) A=\(hex(ids.a), privacy: .public) B=\(hex(ids.b), privacy: .public) \
-                matchA=\(verdict.matchesA, privacy: .public) matchB=\(verdict.matchesB, privacy: .public) \
+                sender=\(hex(sender), privacy: .public) \
+                A.device=\(hex(ids.a.device), privacy: .public) A.events=\(hexList(ids.a.eventServices), privacy: .public) \
+                B.device=\(hex(ids.b.device), privacy: .public) B.events=\(hexList(ids.b.eventServices), privacy: .public) \
+                matchA=\(String(describing: verdict.matchA), privacy: .public) matchB=\(String(describing: verdict.matchB), privacy: .public) \
                 action=\(verdict.drop ? "drop" : "pass", privacy: .public)
                 """)
         }

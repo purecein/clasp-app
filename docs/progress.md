@@ -55,7 +55,7 @@
   - `InputAccess.swift`: IOHIDCheckAccess(ListenEvent)와 CGPreflightListenEventAccess 조회(요청은 하지 않음).
   - 단위 테스트 `SuppressionPolicyTests`(Swift Testing): sender 0, IOHID 이벤트 없음, 불일치, A 일치, B 일치, 장치 ID 없음, 한쪽 인터페이스만 있음, store 추가·제거. 값은 기호적 정수.
 - 앱: `Clasp/Domain/KeypadInputModel.swift`(@MainActor @Observable)가 finder와 suppressor를 소유. 메뉴에 키패드 찾음 여부, A/B registry ID(16진), 차단 상태 문구(동작 중 / 손쉬운 사용 권한 없음(탭 생성 실패) / 이벤트 탭 생성 실패 / 비공개 심볼 없음 / 꺼짐), "입력 차단" 토글(기본 켬, 저장 안 함), "진단 로그" 토글(기본 끔). 메뉴를 열 때(`NSMenu.didBeginTrackingNotification`) 장치 ID·권한·탭 상태를 다시 읽고, 차단이 켜져 있는데 탭이 없으면 탭 생성을 다시 시도한다(폴링 없음). 종료 알림(`willTerminateNotification`)을 `addObserver(forName:object:queue: .main)` 블록(MainActor.assumeIsolated)으로 동기 처리해 탭과 IOHIDManager를 정리(async 시퀀스는 종료 직전에 실행되지 않아 P1-review-1에서 수정, `quit app` 후 "이벤트 탭 중지"·"KeypadFinder 중지" 로그 확인).
-- 진단 로그 한 줄(input, info): `key type keyCode sender A B matchA matchB action=drop|pass`.
+- 진단 로그 한 줄(input, info): `key type keyCode sender A.device A.events B.device B.events matchA matchB(none|device|eventService) action=drop|pass`. 메뉴도 A/B 장치 ID와 이벤트 서비스 ID를 표시.
 - docs/gates/P1-result.md 양식 작성.
 
 ### 확인한 것 (실행 결과, 키는 누르지 못함)
@@ -67,6 +67,8 @@
 - 동시성: IOHIDManager와 탭의 run loop source를 모두 메인 런루프(common modes)에 등록하므로 콜백은 메인 스레드에서 불린다. 그래도 콜백이 만지는 공유 상태(registry ID, 진단 플래그, 카운터, 탭 포트)는 전부 Mutex(Synchronization)로 보호하고 콜백은 `@MainActor` 타입을 건드리지 않는다. 생명주기(start/stop)는 `@MainActor`. 콜백 refcon은 `Unmanaged.passRetained`로 넘기고 stop에서 release(탭 생성 실패 때도 release).
 
 ### 설계와 달라진 점
+- **sender 대조 대상을 인터페이스 하위의 IOHIDEventService로 변경**(P1 관문 관찰 + 사용자 결정). 설계 D1 문구는 "IOHIDManager로 열거한 장치에서 registry ID"인데, 관문에서 키패드 키 이벤트의 sender=0x100003774(0 아님)가 A 장치 서비스(AppleUserHIDDevice 0x100003769)·B(0x100003768)와 불일치해 전부 통과했다. ioreg 구조: AppleUserHIDDevice(A) -> IOHIDInterface(0x100003773) -> AppleUserHIDEventService(0x100003774, Product "SayoDevice 6x4F", PrimaryUsage 6). 즉 sender는 인터페이스 아래 IOHIDEventService의 ID다(Mac 키보드 sender=0x100001c0c는 다름). 사용자가 A·B 각 장치 서비스 하위의 IOHIDEventService ID를 대조하도록 결정했다. 구현: 장치 매칭 시 `IORegistryEntryCreateIterator(kIOServicePlane, recursively)`로 `IOObjectConformsTo(entry, "IOHIDEventService")`인 항목의 registry ID를 모아 인터페이스별로 저장(여러 개 가능). 버리는 조건은 sender가 0이 아니고 A·B의 이벤트 서비스 ID 또는 장치 ID와 같을 때(장치 ID 일치도 유지, 로그의 matchA/matchB가 none/device/eventService로 구분). 0·nil 통과, ID 없음이면 전부 통과는 그대로.
+- 핫플러그 타이밍: 장치 매칭 콜백 때 이벤트 서비스가 아직 없을 수 있어, `IOServiceAddMatchingNotification(kIOFirstMatchNotification, IOHIDEventService)`을 메인 런루프에 등록하고 새 서비스가 나타날 때마다 저장된 장치들의 이벤트 서비스 ID를 다시 계산한다(폴링 없음). 알림 포트·이터레이터는 stop에서 해제. 확인: 이미 연결된 상태에서 시작한 실행에서 A 이벤트 서비스 0x100003774(ioreg와 일치), B 0x100003776(ioreg에 존재)이 연결 로그에 나옴. 핫플러그 경로는 실행으로 확인하지 못함(코드만).
 - 앱 타깃이 ClaspDevice를 **정적 링크**한다(framework 타깃에 MACH_O_TYPE=staticlib). 이유: 새 프로젝트 형식(project.xcproj)에서 "Embed Frameworks" 복사 단계를 만드는 방법을 알아내지 못했다(build-phases에 `{ "kind": "copy", ... }`는 파싱되지만 destination 키 이름을 몰라 복사가 일어나지 않음, 문서 없음). 동적 프레임워크로 링크만 하면 실행 시 로드 실패라 정적 프레임워크로 바꿨다. P0 판단(별도 모듈, 기본 격리 없음, 테스트 용이성)은 그대로 유지된다. 동적 임베드를 원하면 Xcode UI에서 Clasp 타깃 > General > Frameworks에 "Embed & Sign"을 지정하고 MACH_O_TYPE을 되돌리면 된다. 사용자 확인 필요.
 - 설계 7장 "HID 열기 실패 0xe00002c5 안내"는 P1에서 Open을 호출하지 않아 앱에서는 실행되지 않는다(코드는 KeypadFinder에 있음).
 

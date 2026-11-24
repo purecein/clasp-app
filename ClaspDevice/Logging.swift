@@ -22,3 +22,7 @@ func hex(_ value: UInt64?) -> String {
     guard let value else { return "nil" }
     return "0x" + String(value, radix: 16)
 }
+
+func hexList(_ values: [UInt64]) -> String {
+    values.isEmpty ? "-" : values.map { hex($0) }.joined(separator: ",")
+}

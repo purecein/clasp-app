@@ -24,7 +24,8 @@ struct MenuBarContent: View {
         Divider()
 
         Text(keypadText)
-        Text("A: \(registryText(keypad.ids.a))  B: \(registryText(keypad.ids.b))")
+        Text("A 장치 \(registryText(keypad.ids.a.device)) / 이벤트 \(listText(keypad.ids.a.eventServices))")
+        Text("B 장치 \(registryText(keypad.ids.b.device)) / 이벤트 \(listText(keypad.ids.b.eventServices))")
         Text(blockingText)
 
         Toggle("입력 차단", isOn: Binding(
@@ -61,6 +62,10 @@ struct MenuBarContent: View {
 
     private func registryText(_ id: UInt64?) -> String {
         id.map { "0x" + String($0, radix: 16) } ?? "-"
+    }
+
+    private func listText(_ ids: [UInt64]) -> String {
+        ids.isEmpty ? "-" : ids.map { registryText($0) }.joined(separator: ",")
     }
 
     private var blockingText: String {
