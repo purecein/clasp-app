@@ -83,3 +83,8 @@
 - P2에서 B의 입력 리포트 수신 시 IOHIDManagerOpen이 필요하며 0xe00002c5 안내 경로가 실제로 쓰임.
 
 ### 검증 결과
+- 2026-11-24 P1-review-1: 수정 필요(주요 1: 종료 알림을 async 시퀀스로 받아 해제 코드가 실행되지 않음). 44f1ad1에서 고침
+- 2026-11-24 P1-review-2: 통과. 종료 시 "이벤트 탭 중지", "KeypadFinder 중지" 로그 확인
+- 메인 세션 실행 확인: cghidEventTap 생성, A=0x100003769 / B=0x100003768 열거, 빌드·테스트 성공(테스트 9개)
+- 키를 실제로 눌러 본 확인(sender ID, 차단, 새는 키)은 관문 docs/gates/P1-result.md에서 한다
+- 경미: ClaspDevice 정적 링크(MACH_O_TYPE=staticlib)는 그대로 둔다. P1-result.md에 6절(차단 끔·종료 후 입력)을 추가했다
