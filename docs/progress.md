@@ -36,4 +36,7 @@
 - 손쉬운 사용 상태 UI는 8.1의 아이콘 상태(경고) 표시로 확장될 수 있음. 현재 메뉴바 아이콘은 SF Symbol "keyboard" 임시값.
 
 ### 검증 결과
+- 2026-11-24 P0-review-1: 통과. 차단·주요 없음, 경미 2건(docs/reviews/P0-review-1.md)
+- 명령줄 clean build·test 성공. Info.plist(LSUIElement, 최소 27.0), 서명(Apple Development, 9A24SJT32H), Sandbox 엔타이틀먼트 없음 확인
+- 메뉴를 열 때마다 손쉬운 사용 상태가 갱신되는지는 코드로만 확인함. 실행 확인은 관문 사용자 확인 3에서 한다
 
