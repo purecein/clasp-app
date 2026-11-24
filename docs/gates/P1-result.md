@@ -64,4 +64,5 @@ device 로그(장치 연결·해제, registry ID)까지 보려면 `category == "
   - ioreg: 0x100003774는 인터페이스 A의 AppleUserHIDDevice(0x100003769) → IOHIDInterface(0x100003773) → **AppleUserHIDEventService**("SayoDevice 6x4F", PrimaryUsage 6)
   - Mac 키보드 sender=0x100001c0c(키패드와 다름)
   - 사용자 결정: 대조 대상을 A·B 아래 IOHIDEventService registry ID로 바꿔 다시 확인
--
+- 사용자 확인 4(입력 차단 끔 → 키패드 입력, Clasp 종료 후 입력 복귀): 확인됨(사용자, 2026-11-24). 6절 참고
+- 사용자 확인 6(Chat 대화방에서 D1 결정): 확인됨(사용자, 2026-11-24). 폴백(seize + root 헬퍼)으로 가지 않고 CGEventTap + sender ID 대조 방식을 유지한다. 대조 대상은 인터페이스 아래의 IOHIDEventService registry ID다

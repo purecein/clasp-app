@@ -93,3 +93,4 @@
 - 2026-11-24 관문 1차 확인: 입력 차단을 켜도 24키가 입력됨. 키패드 sender가 인터페이스 하위 IOHIDEventService ID였음 → 사용자 결정으로 대조 대상 변경(d681250)
 - 2026-11-24 P1-review-3: 통과. A eventServices=0x100003774, B=0x100003776가 ioreg와 같음. 태그 P1-pass를 이 커밋으로 옮김
 - 2026-11-24 관문 2차 확인: 통과(사용자 확인 1~3 정상). 키패드 sender=0x100003774(A의 IOHIDEventService)로 모두 drop, Mac 키보드 0x100001c0c는 pass. 자세한 내용은 docs/gates/P1-result.md
+- 2026-11-24 사용자 확인 4·6 완료: D1은 CGEventTap 방식으로 확정(대조 대상은 IOHIDEventService). P1 관문 종료
