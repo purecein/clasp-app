@@ -280,7 +280,7 @@ e6bd17f
 - `ClaspDevice/KeyLayout.swift`: Key ID → 행·열(설계 2장 표, 행 1~6 / 열 1~4). 0~23 밖은 nil.
 - `KeypadDevice`에 `onKeyEvent: ((KeyEvent) -> Void)?` 추가(P3 "키 이벤트 스트림 아직 없음" 해소). `SayoDevice6x4F`는 연결 때 파서를 새로 만들고 `HIDChannel.onUnsolicited`에 연결, `disconnect()`에서 콜백 해제와 `reset()`.
 - 임시 수신부 `Clasp/Coordinator/KeyEventSink.swift`(P6 Coordinator로 대체 주석): input 로그에 Key ID와 행·열을 남김. `KeypadInputModel.reconcileDriver`에서 연결. 빈 `.gitkeep`은 지움.
-- 테스트 `ClaspDeviceTests/InputParserTests.swift`: InputParser 17건, KeyLayout 2건(설계 2장 표 24칸 전부). 빌드·테스트 통과, Swift 6 경고 없음.
+- 테스트 `ClaspDeviceTests/InputParserTests.swift`: InputParser 16건, KeyLayout 2건(설계 2장 표 24칸 전부). 빌드·테스트 통과, Swift 6 경고 없음.
 
 #### 판단과 규칙
 - **`15` 처리**: 기록상 `15`의 [8]은 Key ID가 아니라 usage(`…15 0e`). 직전 `10`의 [10] usage와 대조하면 일반 키는 맞출 수 있으나(24키 전수에서 `10`의 [10] usage와 키보드 장치 usage가 같음), (a) 서로 다른 키에 같은 usage를 배정할 수 있고 (b) 수정키 키의 usage 위치가 [10]이 아니라 [12](`10 00 12 0a 14 21`)이며 (c) 미디어 키는 `15`가 기록에 없음. 기록으로 확정할 수 없어 `15`는 상태에 쓰지 않는다(무시, debug 로그). 설계 5.1은 `11`·`15` 모두를 방어에 쓴다고 했으나 `11`만 쓴다(아래 "설계와 달라진 점").
