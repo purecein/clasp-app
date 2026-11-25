@@ -145,11 +145,15 @@ public final class SayoDevice6x4F: KeypadDevice {
     private func handleUnsolicited(_ frame: [UInt8]) {
         switch inputParser.process(frame) {
         case .keyDown(let event):
+            // 원본 63바이트를 남겨 실제 키 리포트를 기록으로 얻는다(사용자 확인용)
+            Logger.input.info("키 리포트 10 keyID=\(event.keyID, privacy: .public) \(hexString(frame), privacy: .public)")
             onKeyEvent?(event)
         case .duplicatePress(let keyID):
-            Logger.input.debug("연속 10 무시 keyID=\(keyID, privacy: .public) (뗌 신호 11 없이 같은 키)")
+            Logger.input.info("연속 10 무시 keyID=\(keyID, privacy: .public) (뗌 신호 11 없이 같은 키) \(hexString(frame), privacy: .public)")
         case .ignored(.invalidKeyID(let kind, let value)):
             Logger.input.warning("Key ID 범위 밖 무시 종류=0x\(String(kind, radix: 16), privacy: .public) [8]=\(value, privacy: .public)")
+        case .ignored(.pressEnd(let keyID)):
+            Logger.input.info("키 리포트 11 keyID=\(keyID, privacy: .public) \(hexString(frame), privacy: .public)")
         case .ignored(let report):
             // 주기 리포트(`00 28 01 06`, `00 07 NN 0b`, 의미 미확인), 11, 15, 13, 설정 응답 등
             Logger.input.debug("무시 \(String(describing: report), privacy: .public) \(hexString(frame), privacy: .public)")

@@ -280,7 +280,7 @@ e6bd17f
 - `ClaspDevice/KeyLayout.swift`: Key ID → 행·열(설계 2장 표, 행 1~6 / 열 1~4). 0~23 밖은 nil.
 - `KeypadDevice`에 `onKeyEvent: ((KeyEvent) -> Void)?` 추가(P3 "키 이벤트 스트림 아직 없음" 해소). `SayoDevice6x4F`는 연결 때 파서를 새로 만들고 `HIDChannel.onUnsolicited`에 연결, `disconnect()`에서 콜백 해제와 `reset()`.
 - 임시 수신부 `Clasp/Coordinator/KeyEventSink.swift`(P6 Coordinator로 대체 주석): input 로그에 Key ID와 행·열을 남김. `KeypadInputModel.reconcileDriver`에서 연결. 빈 `.gitkeep`은 지움.
-- 테스트 `ClaspDeviceTests/InputParserTests.swift`: InputParser 16건, KeyLayout 2건(설계 2장 표 24칸 전부). 빌드·테스트 통과, Swift 6 경고 없음.
+- 테스트 `ClaspDeviceTests/InputParserTests.swift`: InputParser 10건, KeyLayout 2건(설계 2장 표 24칸 전부). 빌드·테스트 통과, Swift 6 경고 없음.
 
 #### 판단과 규칙
 - **`15` 처리**: 기록상 `15`의 [8]은 Key ID가 아니라 usage(`…15 0e`). 직전 `10`의 [10] usage와 대조하면 일반 키는 맞출 수 있으나(24키 전수에서 `10`의 [10] usage와 키보드 장치 usage가 같음), (a) 서로 다른 키에 같은 usage를 배정할 수 있고 (b) 수정키 키의 usage 위치가 [10]이 아니라 [12](`10 00 12 0a 14 21`)이며 (c) 미디어 키는 `15`가 기록에 없음. 기록으로 확정할 수 없어 `15`는 상태에 쓰지 않는다(무시, debug 로그). 설계 5.1은 `11`·`15` 모두를 방어에 쓴다고 했으나 `11`만 쓴다(아래 "설계와 달라진 점").
@@ -300,6 +300,12 @@ e6bd17f
 ### 설계와 달라진 점
 - 설계 5.1/D3는 `11`·`15`를 연속 `10` 방어에 쓴다고 했으나 `15`는 쓰지 않는다. `15`의 [8]이 usage라 어느 키의 뗌인지 기록으로 확정되지 않기 때문(위 판단). `11`만으로 방어한다.
 - 설계 5.1에 없는 [4][5][6]=`00 ff 00` 형식 조건을 키 리포트 판별에 추가했다(기록된 모든 키 리포트 공통).
+- 사용자 결정(2026-11-25): A. `11`만 뗌 신호로 쓰고 `15`는 쓰지 않는다(구현 유지). B. [4][5][6]=`00 ff 00` 판별 조건 유지. 설계 D3·5.1 문구 수정은 Chat에서 한다. 코드 동작은 바꾸지 않았다.
+
+### 테스트 데이터 없음 (검증 1 수정)
+- 기록되지 않은 바이트를 채운 테스트를 지웠다: 24키 전수 생성 프레임, 수정키 키 0의 `10`, 미디어 키 3의 `10`, 63바이트 0 채움 2건, 키 21 독립 테스트(기록 프레임이 `…`로 생략됨).
+- "테스트 데이터 없음(사용자 확인 1의 캡처로 채움)": 24키 각각의 `10`/`11` 실제 프레임, 수정키·미디어 키의 `10`, 키 간 독립. 키 누름은 info 로그 `키 리포트 10 …`에 원본 63바이트, `11`과 연속 10 무시도 원본이 info로 남는다(그 밖의 무시는 debug).
+- 남은 테스트는 기록 바이트 그대로이거나, 기록 프레임의 [8]만 바꾼 범위 밖 Key ID 변형뿐이다.
 
 ### 사용자 확인 필요 항목
 - 앱을 실행한 채 키를 눌러 input 로그(`Clasp:input`)에 "키 누름 Key ID N (행 R 열 C)"이 한 번씩만 남는지(일반 키, 수정키 조합 키, 미디어 키 포함), 빠르게 연타·길게 눌렀을 때 누락이나 중복이 없는지. 확인 명령 예: `/usr/bin/log show --last 2m --predicate 'subsystem == "Clasp" AND category == "input"' --info --debug`
