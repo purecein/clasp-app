@@ -31,6 +31,7 @@ public final class SayoDevice6x4F: KeypadDevice {
     /// F11 제품명 응답 원본 63바이트(연결 시 보관, 진단용)
     public private(set) var productNameResponse: [UInt8]?
     public var onChange: (() -> Void)?
+    public var onKeyEvent: ((KeyEvent) -> Void)?
 
     /// 이 드라이버가 연결한 인터페이스(벤더 인터페이스)의 handle
     public let interfaceHandle: UInt
@@ -38,6 +39,7 @@ public final class SayoDevice6x4F: KeypadDevice {
     private let transport: HIDTransport
     private let interface: HIDInterface
     private var channel: HIDChannel?
+    private var inputParser = InputParser()
     /// 마지막으로 읽거나 쓴 LED 프레임(키별). LED 쓰기의 바탕(6.5).
     private var ledFrames: [Int: ConfigResponse] = [:]
 
@@ -83,6 +85,9 @@ public final class SayoDevice6x4F: KeypadDevice {
             opened = channel
         }
         channel = opened
+        inputParser = InputParser(keyCount: keyCount)
+        // 요청에 대응되지 않은 프레임만 온다(키 리포트, 주기 리포트). 응답 대기 중에 눌린 키도 여기로 온다.
+        opened.onUnsolicited = { [weak self] frame in self?.handleUnsolicited(frame) }
 
         // 응답 확인(F11, D11): 제품명 읽기 요청을 선택 장치에만 보낸다.
         let name = Self.expectedProductName
@@ -125,12 +130,30 @@ public final class SayoDevice6x4F: KeypadDevice {
     }
 
     public func disconnect() {
+        channel?.onUnsolicited = nil
         channel?.close()
         channel = nil
+        inputParser.reset()
         ledFrames = [:]
         ledState = [:]  // 6.2: 재연결 시 무효화
         productNameResponse = nil
         state = .disconnected
+    }
+
+    // MARK: 키 입력
+
+    private func handleUnsolicited(_ frame: [UInt8]) {
+        switch inputParser.process(frame) {
+        case .keyDown(let event):
+            onKeyEvent?(event)
+        case .duplicatePress(let keyID):
+            Logger.input.debug("연속 10 무시 keyID=\(keyID, privacy: .public) (뗌 신호 11 없이 같은 키)")
+        case .ignored(.invalidKeyID(let kind, let value)):
+            Logger.input.warning("Key ID 범위 밖 무시 종류=0x\(String(kind, radix: 16), privacy: .public) [8]=\(value, privacy: .public)")
+        case .ignored(let report):
+            // 주기 리포트(`00 28 01 06`, `00 07 NN 0b`, 의미 미확인), 11, 15, 13, 설정 응답 등
+            Logger.input.debug("무시 \(String(describing: report), privacy: .public) \(hexString(frame), privacy: .public)")
+        }
     }
 
     // MARK: LED

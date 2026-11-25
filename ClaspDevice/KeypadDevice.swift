@@ -59,7 +59,7 @@ public enum KeypadDeviceError: Error, Sendable, Equatable {
     case transport(HIDError)
 }
 
-/// 기기 중립 키패드 프로토콜(설계 5.1). 키 이벤트 스트림은 P4(InputParser)에서 더한다.
+/// 기기 중립 키패드 프로토콜(설계 5.1). 키 이벤트는 onKeyEvent 콜백으로 전달한다(P4).
 @MainActor
 public protocol KeypadDevice: AnyObject {
     /// 키 개수(6x4F는 24)
@@ -71,6 +71,8 @@ public protocol KeypadDevice: AnyObject {
     var writeWarning: String? { get }
     /// 상태·경고가 바뀔 때
     var onChange: (() -> Void)? { get set }
+    /// 키 누름 이벤트(D3: 누를 때). 해제·재연결 때 연속 입력 방어 상태는 초기화된다.
+    var onKeyEvent: ((KeyEvent) -> Void)? { get set }
 
     /// 연결: 열기 → 응답 확인 → 24키 LED 프레임 읽기(6.5)
     func connect() async

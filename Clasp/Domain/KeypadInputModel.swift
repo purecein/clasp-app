@@ -60,6 +60,8 @@ final class KeypadInputModel {
     @ObservationIgnored private let configStore = ConfigStore()
     @ObservationIgnored private var config = ConfigFile()
     @ObservationIgnored private var driver: SayoDevice6x4F?
+    /// P4 임시 수신부. P6 Coordinator로 대체한다.
+    @ObservationIgnored private let keyEventSink = KeyEventSink()
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
 
@@ -251,6 +253,7 @@ final class KeypadInputModel {
         else { return }
         let driver = SayoDevice6x4F(transport: transport, interface: interface)
         driver.onChange = { [weak self] in self?.refresh() }
+        driver.onKeyEvent = { [weak self] event in self?.keyEventSink.handle(event) }
         self.driver = driver
         Task {
             await driver.connect()
