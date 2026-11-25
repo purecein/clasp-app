@@ -9,8 +9,23 @@ import ClaspDevice
 import Observation
 import OSLog
 
-/// P1 임시 모델: 키패드 찾기 + 입력 차단 상태를 메뉴에 노출한다(P6의 Coordinator로 대체될 수 있음).
-/// 메뉴가 열릴 때(NSMenu 추적 시작)만 상태를 다시 확인한다. 폴링 없음(N2).
+/// LED 시험용 정해진 색 목록(메뉴에서 입력하기 어려워 고정 목록으로 한다).
+struct LEDTestColor: Identifiable, Hashable {
+    let name: String
+    let color: RGB
+    var id: String { color.hex }
+
+    static let all: [LEDTestColor] = [
+        LEDTestColor(name: "빨강 FF0000", color: RGB(red: 0xff, green: 0, blue: 0)),
+        LEDTestColor(name: "초록 00FF00", color: RGB(red: 0, green: 0xff, blue: 0)),
+        LEDTestColor(name: "파랑 0000FF", color: RGB(red: 0, green: 0, blue: 0xff)),
+        LEDTestColor(name: "흰색 FFFFFF", color: RGB(red: 0xff, green: 0xff, blue: 0xff)),
+        LEDTestColor(name: "끔 000000", color: .off),
+    ]
+}
+
+/// P3 임시 모델: 장치 목록(DeviceCatalog)·선택 장치 연결(SayoDevice6x4F)·입력 차단 상태를 메뉴에 노출한다.
+/// P6의 Coordinator로 대체될 수 있다. 메뉴가 열릴 때(NSMenu 추적 시작)와 장치 변화 때만 상태를 갱신한다. 폴링 없음(N2).
 @MainActor
 @Observable
 final class KeypadInputModel {
@@ -24,16 +39,38 @@ final class KeypadInputModel {
     /// 진단 로그. 기본 끔, 저장하지 않는다.
     private(set) var diagnosticsEnabled = false
 
-    @ObservationIgnored private let finder: KeypadFinder
+    // 장치 상태(메뉴 표시용 스냅샷)
+    private(set) var hasStoredSelection = false
+    private(set) var selectedConnected = false
+    private(set) var duplicateCount = 0
+    private(set) var connectionState: KeypadConnectionState = .disconnected
+    private(set) var writeWarning: String?
+    private(set) var configError: String?
+    private(set) var deviceInfoLines: [String] = []
+    private(set) var deviceSummary = "선택된 장치 없음"
+    private(set) var ledTestResult = "아직 실행 안 함"
+
+    /// LED 시험 입력(메뉴 Picker)
+    var ledTestKeyID = 20
+    var ledTestColor = LEDTestColor.all[0]
+
+    @ObservationIgnored private let transport: HIDTransport
+    @ObservationIgnored private let catalog: DeviceCatalog
     @ObservationIgnored private let suppressor: EventSuppressor
+    @ObservationIgnored private let configStore = ConfigStore()
+    @ObservationIgnored private var config = ConfigFile()
+    @ObservationIgnored private var driver: SayoDevice6x4F?
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
 
     init() {
-        // P1: 열거·콜백에 IOHIDManagerOpen이 필요 없음을 확인했고 입력 리포트도 읽지 않으므로 열지 않는다(progress.md).
-        finder = KeypadFinder(openManager: false)
-        suppressor = EventSuppressor(store: finder.store)
-        finder.start()
+        transport = HIDTransport()
+        catalog = DeviceCatalog(transport: transport)
+        suppressor = EventSuppressor(store: catalog.idStore)
+
+        loadConfig()
+        catalog.onChange = { [weak self] in self?.catalogDidChange() }
+        transport.start()
         logAccess(context: "시작")
         applyBlocking()
         refresh()
@@ -42,6 +79,15 @@ final class KeypadInputModel {
             for await _ in NotificationCenter.default.notifications(named: NSMenu.didBeginTrackingNotification) {
                 guard let self else { return }
                 self.menuDidOpen()
+            }
+        })
+        // 잠자기에서 깨어난 뒤: 장치가 다시 매칭되면 콜백 경로로 갱신되고, 이 알림은 이벤트 서비스 ID를 한 번 더 확인하는 안전망이다.
+        observations.append(Task { [weak self] in
+            for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification) {
+                guard let self else { return }
+                Logger.device.info("잠자기에서 깨어남: 선택 장치 상태 확인")
+                self.catalog.rescanSelected(reason: "깨어남")
+                self.refresh()
             }
         })
         // 종료 알림은 동기로 받는다. async 시퀀스는 NSApp.terminate 직후 프로세스가 끝나 실행되지 않는다.
@@ -71,6 +117,150 @@ final class KeypadInputModel {
         Logger.ui.info("진단 로그 \(enabled ? "켬" : "끔", privacy: .public) (입력 차단이 꺼져 있으면 탭이 없어 키 로그도 없음)")
     }
 
+    // MARK: 진단 메뉴 동작
+
+    /// "장치 정보"를 device 로그에 남긴다(메뉴 표시와 같은 내용).
+    func logDeviceInfo() {
+        refresh()
+        let lines = ([deviceSummary] + deviceInfoLines + [stateText(connectionState), driver?.channelStats ?? "-"]).joined(separator: "\n")
+        Logger.device.info("장치 정보\n\(lines, privacy: .public)")
+    }
+
+    func runLEDTest() {
+        let key = ledTestKeyID
+        let color = ledTestColor
+        guard let driver else {
+            ledTestResult = "장치 준비 안 됨"
+            return
+        }
+        Task {
+            do {
+                try await driver.setLED(keyID: key, color: color.color)
+                ledTestResult = "Key ID \(key) = \(color.color.hex) 성공"
+            } catch {
+                ledTestResult = "Key ID \(key) 실패: \(error)"
+            }
+            Logger.led.info("LED 시험 \(self.ledTestResult, privacy: .public)")
+            refresh()
+        }
+    }
+
+    func turnAllLEDsOff() {
+        guard let driver else {
+            ledTestResult = "장치 준비 안 됨"
+            return
+        }
+        Task {
+            do {
+                try await driver.setAllLEDsOff()
+                ledTestResult = "24키 전부 끔 성공"
+            } catch {
+                ledTestResult = "전부 끄기 실패: \(error)"
+            }
+            Logger.led.info("LED 전부 끄기 \(self.ledTestResult, privacy: .public)")
+            refresh()
+        }
+    }
+
+    /// 응답 63바이트를 device 로그에 남기고(제품명·LED·키 매핑), 필요하면 LED 쓰기 1회와 복원을 시험한다.
+    func captureResponses(withLEDWrite: Bool) {
+        guard let driver else { return }
+        Task { await captureSequence(driver, withLEDWrite: withLEDWrite) }
+    }
+
+    private func captureSequence(_ driver: SayoDevice6x4F, withLEDWrite: Bool) async {
+        let key = 20
+        Logger.device.info("응답 캡처 시작 keyID=\(key, privacy: .public)")
+        driver.traceFrames = true
+        await driver.dumpResponses(keyID: key)
+        if withLEDWrite, let original = driver.ledState[key] {
+            let test = LEDTestColor.all[0].color
+            do {
+                try await driver.setLED(keyID: key, color: test)
+                try? await Task.sleep(for: .seconds(1.5))
+                try await driver.setLED(keyID: key, color: original)
+                Logger.device.info("캡처 LED 시험 완료: \(test.hex, privacy: .public) 쓰고 원래 색 \(original.hex, privacy: .public)로 복원(Save 없음)")
+            } catch {
+                Logger.device.error("캡처 LED 시험 실패: \(String(describing: error), privacy: .public)")
+                // 실패해도 원래 색으로 되돌리기를 한 번 더 시도한다.
+                try? await driver.setLED(keyID: key, color: original)
+            }
+        }
+        driver.traceFrames = false
+        Logger.device.info("응답 캡처 끝 \(driver.channelStats, privacy: .public)")
+        refresh()
+    }
+
+    // MARK: 장치 변화
+
+    private func loadConfig() {
+        do {
+            config = try configStore.load()
+            configError = nil
+        } catch {
+            configError = "설정 파일 읽기 실패(덮어쓰지 않음): \(error.localizedDescription)"
+            Logger.device.error("\(self.configError ?? "", privacy: .public)")
+            return
+        }
+        applyStoredSelection()
+    }
+
+    private func applyStoredSelection() {
+        if let device = config.activeDevice, device.driver == SayoDevice6x4F.driverID {
+            catalog.match = device.match
+            Logger.device.info("저장된 선택 장치 id=\(device.id, privacy: .public) VID=0x\(String(device.match.vendorID, radix: 16), privacy: .public) PID=0x\(String(device.match.productID, radix: 16), privacy: .public) 시리얼=\(device.match.serial ?? "null", privacy: .public)")
+        }
+    }
+
+    private func catalogDidChange() {
+        pickDefaultDeviceIfNeeded()
+        refresh()
+        reconcileDriver()
+    }
+
+    /// 임시: 선택된 장치가 없으면 VID/PID가 6x4F(0x8089/0x0008)인 장치를 골라 저장한다.
+    /// P7c에서 장치 선택 화면으로 바뀐다. 설정 파일을 읽지 못했으면 덮어쓰지 않는다.
+    private func pickDefaultDeviceIfNeeded() {
+        guard configError == nil, config.activeDevice == nil,
+              let device = catalog.devices.first(where: {
+                  $0.identity.vendorID == SayoDevice6x4F.vendorID && $0.identity.productID == SayoDevice6x4F.productID
+              })
+        else { return }
+        let stored = StoredDevice(id: "dev-1", driver: SayoDevice6x4F.driverID, match: device.identity)
+        config.setActive(stored)
+        do {
+            try configStore.save(config)
+            Logger.device.info("임시 선택 장치 저장 \(self.configStore.fileURL.path, privacy: .public) (P7c에서 장치 선택 화면으로 대체)")
+        } catch {
+            configError = "설정 파일 쓰기 실패: \(error.localizedDescription)"
+            Logger.device.error("\(self.configError ?? "", privacy: .public)")
+        }
+        catalog.match = stored.match
+    }
+
+    /// 선택 장치의 벤더 인터페이스가 바뀌면 드라이버를 다시 만든다. 해제되면 연결을 닫고 ledState를 무효화한다.
+    private func reconcileDriver() {
+        let vendor = catalog.selected?.vendorInterface
+        if let driver, driver.interfaceHandle != vendor?.handle {
+            Logger.device.info("선택 장치 인터페이스가 바뀌거나 해제됨: 드라이버 연결 종료")
+            driver.disconnect()
+            self.driver = nil
+        }
+        guard driver == nil, let vendor, let interface = catalog.interface(handle: vendor.handle),
+              config.activeDevice?.driver == SayoDevice6x4F.driverID
+        else { return }
+        let driver = SayoDevice6x4F(transport: transport, interface: interface)
+        driver.onChange = { [weak self] in self?.refresh() }
+        self.driver = driver
+        Task {
+            await driver.connect()
+            refresh()
+            if driver.state == .ready, ProcessInfo.processInfo.arguments.contains("-ClaspCaptureP3") {
+                await captureSequence(driver, withLEDWrite: true)
+            }
+        }
+    }
+
     /// 메뉴를 열 때: 권한·탭·장치 상태를 다시 확인한다. 권한이 나중에 허용됐다면 탭을 다시 만든다.
     private func menuDidOpen() {
         if blockingEnabled, suppressor.status != .active {
@@ -89,15 +279,50 @@ final class KeypadInputModel {
     }
 
     private func refresh() {
-        ids = finder.store.ids
+        ids = catalog.idStore.ids
         status = suppressor.status
         isAccessibilityTrusted = AXIsProcessTrusted()
         unknownSenderCount = suppressor.unknownSenderCount
+
+        hasStoredSelection = catalog.match != nil
+        selectedConnected = catalog.selected != nil
+        duplicateCount = catalog.resolution.matchCount
+        connectionState = driver?.state ?? .disconnected
+        writeWarning = driver?.writeWarning
+
+        if let selected = catalog.selected {
+            deviceSummary = "선택 장치: " + (selected.identity.product ?? "(제품명 없음)")
+        } else {
+            deviceSummary = hasStoredSelection ? "선택한 장치 미연결" : "선택된 장치 없음"
+        }
+        var lines: [String] = []
+        for device in catalog.candidates {
+            let mark = device.key == catalog.selected?.key ? "[선택] " : "[후보] "
+            let described = DeviceDescription.lines(for: device)
+            lines.append(mark + described[0])
+            lines.append(contentsOf: described.dropFirst())
+        }
+        deviceInfoLines = lines
+    }
+
+    func stateText(_ state: KeypadConnectionState) -> String {
+        switch state {
+        case .disconnected: "연결 안 됨"
+        case .connecting: "연결 중(응답 확인·LED 읽기)"
+        case .openFailed(let code):
+            code == Int32(bitPattern: 0xe00002c5)
+                ? "HID 열기 실패 0xe00002c5: Karabiner-Elements에서 이 키패드의 Modify events를 끄세요"
+                : "HID 열기 실패 0x" + String(UInt32(bitPattern: code), radix: 16)
+        case .noResponse: "응답 확인 실패(제품명 요청에 응답 없음)"
+        case .ready: "응답 확인됨"
+        }
     }
 
     private func shutdown() {
         suppressor.stop()
-        finder.stop()
+        driver?.disconnect()
+        driver = nil
+        transport.stop()
     }
 
     private func logAccess(context: String) {

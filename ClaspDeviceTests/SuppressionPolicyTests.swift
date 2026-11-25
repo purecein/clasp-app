@@ -55,16 +55,13 @@ struct SuppressionPolicyTests {
         #expect(SuppressionPolicy.evaluate(senderID: 100, ids: early).drop)
     }
 
-    @Test func storeTracksAddRemoveAndEventServices() {
+    @Test func storeReplacesAndClearsIDs() {
         let store = KeypadIDStore()
-        store.add(deviceKey: 1, interface: .a, registryID: 100)
-        store.add(deviceKey: 2, interface: .b, registryID: 200)
-        #expect(store.setEventServices(deviceKey: 1, [110]))
-        #expect(store.setEventServices(deviceKey: 1, [110]) == false)
-        #expect(store.setEventServices(deviceKey: 2, [210, 220]))
+        #expect(store.ids.isEmpty)
+        #expect(store.set(ids))
+        #expect(store.set(ids) == false)
         #expect(store.ids == ids)
-        #expect(store.remove(deviceKey: 1)?.1 == 100)
-        #expect(store.ids.a.isEmpty)
-        #expect(store.remove(deviceKey: 1) == nil)
+        #expect(store.set(KeypadRegistryIDs()))
+        #expect(store.ids.isEmpty)
     }
 }

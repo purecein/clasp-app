@@ -1,0 +1,246 @@
+//
+//  SayoDevice6x4F.swift
+//  ClaspDevice
+//
+
+import Foundation
+import OSLog
+
+/// SayoDevice 6x4F 드라이버(설계 5.1). DeviceCatalog가 고른 장치의 벤더 인터페이스(B)에 연결한다.
+/// 모든 인덱스는 FrameCodec 기준(reportID 제외 63바이트의 [0]부터).
+@MainActor
+public final class SayoDevice6x4F: KeypadDevice {
+    /// 설정 파일 devices[].driver 값
+    public static let driverID = "sayodevice-6x4f"
+    /// F11 응답 확인에 쓰는 제품명
+    public static let expectedProductName = "SayoDevice 6x4F"
+    /// 드라이버 자동 제안 조건(F1, D11)
+    public static let vendorID = 0x8089
+    public static let productID = 0x0008
+
+    public let keyCount = 24
+    public private(set) var state: KeypadConnectionState = .disconnected {
+        didSet { if oldValue != state { onChange?() } }
+    }
+    public private(set) var ledState: [Int: RGB] = [:]
+    public private(set) var writeWarning: String? {
+        didSet { if oldValue != writeWarning { onChange?() } }
+    }
+    /// 연결 때 LED 프레임 읽기에 실패한 키 수
+    public private(set) var ledReadFailures = 0
+    /// F11 제품명 응답 원본 63바이트(연결 시 보관, 진단용)
+    public private(set) var productNameResponse: [UInt8]?
+    public var onChange: (() -> Void)?
+
+    /// 이 드라이버가 연결한 인터페이스(벤더 인터페이스)의 handle
+    public let interfaceHandle: UInt
+
+    private let transport: HIDTransport
+    private let interface: HIDInterface
+    private var channel: HIDChannel?
+    /// 마지막으로 읽거나 쓴 LED 프레임(키별). LED 쓰기의 바탕(6.5).
+    private var ledFrames: [Int: ConfigResponse] = [:]
+
+    public init(transport: HIDTransport, interface: HIDInterface) {
+        self.transport = transport
+        self.interface = interface
+        interfaceHandle = interface.info.handle
+    }
+
+    public var channelStats: String {
+        guard let channel else { return "채널 없음" }
+        let min = channel.minLatency.map { "\($0.milliseconds)ms" } ?? "-"
+        let max = channel.maxLatency.map { "\($0.milliseconds)ms" } ?? "-"
+        return "요청 \(channel.requestCount)건 시간초과 \(channel.timeoutCount)건 응답시간 최소 \(min) 최대 \(max)"
+    }
+
+    /// true면 송수신 프레임 전체를 device 로그에 남긴다(개발용).
+    public var traceFrames: Bool {
+        get { channel?.traceFrames ?? false }
+        set { channel?.traceFrames = newValue }
+    }
+
+    // MARK: 연결
+
+    public func connect() async {
+        guard channel == nil else { return }
+        state = .connecting
+        ledState = [:]
+        ledFrames = [:]
+        ledReadFailures = 0
+        productNameResponse = nil
+        writeWarning = nil
+
+        let opened: HIDChannel
+        switch transport.openChannel(for: interface) {
+        case .failure(.openFailed(let code)):
+            state = .openFailed(code: code)
+            return
+        case .failure:
+            state = .openFailed(code: -1)
+            return
+        case .success(let channel):
+            opened = channel
+        }
+        channel = opened
+
+        // 응답 확인(F11, D11): 제품명 읽기 요청을 선택 장치에만 보낸다.
+        let name = Self.expectedProductName
+        do {
+            let response = try await opened.serial { io in
+                try await io.request(FrameCodec.productNameRequest, expecting: ResponseMatch.productName(name))
+            }
+            guard channel === opened else { return }
+            productNameResponse = response
+            Logger.device.info("응답 확인됨(제품명 \(name, privacy: .public)) 응답 \(hexString(response), privacy: .public)")
+        } catch {
+            guard channel === opened else { return }
+            Logger.device.warning("응답 확인 실패(제품명 요청): \(String(describing: error), privacy: .public)")
+            state = .noResponse
+            return
+        }
+
+        // 24키 LED 프레임 읽기(6.5). 읽은 프레임은 LED 쓰기의 바탕으로 보관한다.
+        do {
+            try await opened.serial { io in
+                for key in 0..<keyCount {
+                    do {
+                        let response = try await readLED(key, io)
+                        ledFrames[key] = response
+                        ledState[key] = Self.color(of: response)
+                    } catch HIDError.closed {
+                        throw HIDError.closed
+                    } catch {
+                        ledReadFailures += 1
+                        Logger.led.error("LED 프레임 읽기 실패 keyID=\(key, privacy: .public): \(String(describing: error), privacy: .public)")
+                    }
+                }
+            }
+        } catch {
+            return  // 읽는 도중 채널이 닫힘(해제)
+        }
+        guard channel === opened else { return }
+        state = .ready
+        Logger.device.info("연결 완료 LED 읽음 \(self.ledFrames.count, privacy: .public)/\(self.keyCount, privacy: .public) 실패 \(self.ledReadFailures, privacy: .public) \(self.channelStats, privacy: .public)")
+    }
+
+    public func disconnect() {
+        channel?.close()
+        channel = nil
+        ledFrames = [:]
+        ledState = [:]  // 6.2: 재연결 시 무효화
+        productNameResponse = nil
+        state = .disconnected
+    }
+
+    // MARK: LED
+
+    public func setLED(keyID: Int, color: RGB) async throws {
+        guard let channel, state == .ready else { throw KeypadDeviceError.notReady }
+        guard (0..<keyCount).contains(keyID) else { throw KeypadDeviceError.invalidKeyID(keyID) }
+        do {
+            try await channel.serial { io in
+                // 보관 프레임(없으면 읽기) → 패치 → 쓰기 → 에코 확인. 읽기-수정-쓰기 전체를 한 직렬 블록에서 한다.
+                let base: ConfigResponse
+                if let stored = ledFrames[keyID] {
+                    base = stored
+                } else {
+                    base = try await readLED(keyID, io)
+                }
+                let patched = try FrameCodec.patchLED(base, red: color.red, green: color.green, blue: color.blue)
+                do {
+                    try await writeWithEcho(patched, io)
+                } catch {
+                    // 장치에 반영됐는지 알 수 없으므로 보관 프레임을 버려 다음 쓰기 때 다시 읽는다.
+                    ledFrames[keyID] = nil
+                    ledState[keyID] = nil
+                    throw error
+                }
+                ledFrames[keyID] = try FrameCodec.parseConfigResponse(patched)
+                ledState[keyID] = color
+            }
+            writeWarning = nil
+        } catch let error as FrameError {
+            throw KeypadDeviceError.invalidResponse(error)
+        } catch let error as HIDError {
+            if error == .timeout {
+                writeWarning = "LED 쓰기 응답 없음(Key ID \(keyID))"
+                Logger.led.error("LED 쓰기 에코 없음(재시도 후) keyID=\(keyID, privacy: .public)")
+                throw KeypadDeviceError.echoMissing
+            }
+            throw KeypadDeviceError.transport(error)
+        }
+    }
+
+    /// 24키 전부 끈다(000000). Save 없음.
+    public func setAllLEDsOff() async throws {
+        for key in 0..<keyCount {
+            try await setLED(keyID: key, color: .off)
+        }
+    }
+
+    // MARK: 진단(개발용)
+
+    /// 응답 프레임 63바이트를 device 로그에 그대로 남긴다: 제품명 응답, Key ID `keyID`의 LED 응답(보관 프레임), 키 매핑 응답(읽기만).
+    /// 체크섬이 규칙과 맞는지도 함께 남긴다.
+    @discardableResult
+    public func dumpResponses(keyID: Int) async -> [String] {
+        guard let channel, state == .ready, (0..<keyCount).contains(keyID) else { return ["준비되지 않음"] }
+        var lines: [String] = []
+        func record(_ label: String, _ bytes: [UInt8]) {
+            let line = "\(label) 체크섬규칙일치=\(FrameCodec.isChecksumValid(bytes)) \(hexString(bytes))"
+            lines.append(line)
+            Logger.device.info("캡처 \(line, privacy: .public)")
+        }
+        if let productNameResponse { record("제품명 응답", productNameResponse) }
+        if let led = ledFrames[keyID] { record("LED 응답 섹션 0x11 KeyID \(keyID)", led.bytes) }
+        do {
+            let mapping = try await channel.serial { io -> ConfigResponse in
+                try await self.readSection(.keyMapping, keyID, io)
+            }
+            record("키 매핑 응답 섹션 0x10 KeyID \(keyID)", mapping.bytes)
+            let usage = try FrameCodec.keyUsage(of: mapping)
+            lines.append("키 매핑 [28] usage = 0x" + String(usage, radix: 16))
+            Logger.device.info("캡처 키 매핑 [28] usage=0x\(String(usage, radix: 16), privacy: .public)")
+        } catch {
+            lines.append("키 매핑 읽기 실패: \(error)")
+            Logger.device.error("캡처 키 매핑 읽기 실패: \(String(describing: error), privacy: .public)")
+        }
+        return lines
+    }
+
+    // MARK: 내부 (serial 블록 안에서만 호출)
+
+    private static func color(of response: ConfigResponse) -> RGB {
+        RGB(red: response.bytes[FrameIndex.ledRed], green: response.bytes[FrameIndex.ledGreen], blue: response.bytes[FrameIndex.ledBlue])
+    }
+
+    private func readLED(_ keyID: Int, _ io: HIDChannel.Exchange) async throws -> ConfigResponse {
+        try await readSection(.led, keyID, io)
+    }
+
+    /// 읽기 요청 → 섹션·Key ID로 대응시킨 응답 → 검증. 검증 실패 시 원본 바이트를 로그에 남긴다.
+    private func readSection(_ section: FrameSection, _ keyID: Int, _ io: HIDChannel.Exchange) async throws -> ConfigResponse {
+        let id = UInt8(keyID)
+        let raw = try await io.request(FrameCodec.readRequest(section: section, keyID: id), expecting: ResponseMatch.configResponse(section: section, keyID: id))
+        do {
+            return try FrameCodec.parseConfigResponse(raw)
+        } catch {
+            Logger.device.error("응답 검증 실패 섹션 0x\(String(section.rawValue, radix: 16), privacy: .public) keyID=\(keyID, privacy: .public): \(String(describing: error), privacy: .public) 원본 \(hexString(raw), privacy: .public)")
+            throw KeypadDeviceError.invalidResponse(error)
+        }
+    }
+
+    /// 쓰기 → 에코 확인. 에코가 없으면 1회 재시도(6.6), 그래도 없으면 timeout을 던진다.
+    private func writeWithEcho(_ frame: [UInt8], _ io: HIDChannel.Exchange) async throws {
+        for attempt in 1...2 {
+            do {
+                _ = try await io.request(frame, expecting: ResponseMatch.echo(of: frame))
+                return
+            } catch HIDError.timeout where attempt == 1 {
+                Logger.led.warning("에코 없음, 1회 재시도")
+            }
+        }
+        throw HIDError.timeout
+    }
+}

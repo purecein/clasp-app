@@ -74,71 +74,24 @@ public enum SuppressionPolicy {
     }
 }
 
-/// 열거된 키패드 장치와 registry ID를 담는 스레드 안전 저장소.
-/// KeypadFinder(IOHIDManager 콜백)가 쓰고 EventSuppressor(탭 콜백)가 읽는다.
+/// 선택된 장치의 registry ID를 담는 스레드 안전 저장소.
+/// DeviceCatalog(메인 스레드)가 쓰고 EventSuppressor(탭 콜백)가 읽는다.
 public final class KeypadIDStore: Sendable {
-    private struct Entry {
-        var interface: KeypadInterface
-        var registryID: UInt64
-        var eventServices: [UInt64] = []
-    }
-
-    private struct State {
-        /// IOHIDDevice 포인터 값 -> 항목. 해제 콜백에서 장치를 찾는 데 쓴다.
-        var devices: [UInt: Entry] = [:]
-        var openResult: Int32?
-    }
-
-    private let state = Mutex(State())
+    private let state = Mutex(KeypadRegistryIDs())
 
     public init() {}
 
     public var ids: KeypadRegistryIDs {
-        state.withLock { state in
-            var result = KeypadRegistryIDs()
-            for entry in state.devices.values {
-                let ids = InterfaceIDs(device: entry.registryID, eventServices: entry.eventServices)
-                switch entry.interface {
-                case .a: result.a = ids
-                case .b: result.b = ids
-                }
-            }
-            return result
-        }
-    }
-
-    /// 마지막 IOHIDManagerOpen 결과(열지 않았으면 nil).
-    public var openResult: Int32? {
-        get { state.withLock { $0.openResult } }
-        set { state.withLock { $0.openResult = newValue } }
-    }
-
-    func add(deviceKey: UInt, interface: KeypadInterface, registryID: UInt64) {
-        state.withLock { $0.devices[deviceKey] = Entry(interface: interface, registryID: registryID) }
-    }
-
-    /// 현재 저장된 (장치 키, 장치 registry ID) 목록.
-    func deviceEntries() -> [(key: UInt, registryID: UInt64)] {
-        state.withLock { $0.devices.map { ($0.key, $0.value.registryID) } }
+        state.withLock { $0 }
     }
 
     /// 값이 바뀌었으면 true.
-    func setEventServices(deviceKey: UInt, _ services: [UInt64]) -> Bool {
+    @discardableResult
+    func set(_ ids: KeypadRegistryIDs) -> Bool {
         state.withLock { state in
-            guard let entry = state.devices[deviceKey], entry.eventServices != services else { return false }
-            state.devices[deviceKey]?.eventServices = services
+            guard state != ids else { return false }
+            state = ids
             return true
         }
-    }
-
-    func remove(deviceKey: UInt) -> (KeypadInterface, UInt64)? {
-        state.withLock { state in
-            guard let entry = state.devices.removeValue(forKey: deviceKey) else { return nil }
-            return (entry.interface, entry.registryID)
-        }
-    }
-
-    func removeAll() {
-        state.withLock { $0.devices.removeAll() }
     }
 }

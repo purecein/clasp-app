@@ -206,11 +206,42 @@
 - 응답 체크섬 불일치를 오류로 처리 → 실제 장치 응답에서도 맞는지 확인
 
 ### 한 일
+- **HIDTransport**(`ClaspDevice/HIDTransport.swift`): `HIDTransport`(IOHIDManager, 모든 HID 장치 매칭, 매니저는 열지 않음, 독점 없음, 연결·해제·IOHIDEventService 등장 콜백)와 `HIDChannel`(선택 인터페이스 B를 `IOHIDDeviceOpen`으로 열어 입력 리포트 reportID 0x21 버퍼 64바이트 → `FrameCodec.stripReportID`, `SetReport(output, 0x21, 0x21 + 63바이트)`). 열기 실패 0xe00002c5는 Karabiner Modify events 안내를 device 로그와 메뉴 상태 문구로 낸다(재현은 못 함).
+- **직렬 큐 구조**: `HIDChannel.serial { io in ... }`가 FIFO 비동기 락(메인 액터, 대기자 continuation 큐)으로 한 번에 한 블록만 실행한다. 읽기-수정-쓰기 전체가 한 블록이라 사이에 다른 쓰기가 끼지 않는다. 쓰기·요청은 `Exchange.request`로만 나간다.
+- **응답 대응**: 요청마다 `FrameMatch` 조건 하나를 pending으로 두고(전송 전에 둠) 입력 프레임이 조건에 맞으면 그 요청에 돌려준다. 조건은 `ResponseMatch`(순수 함수): 읽기 응답은 [0]=0x12, [3]=0x3c, 섹션 [5], Key ID [6] 일치(체크섬은 대응 단계에서 안 보고 parseConfigResponse가 검증), 쓰기는 에코(보낸 63바이트와 동일), 제품명은 [0]=0x12 + UTF-16LE 제품명 포함. 맞지 않거나 대기자가 없을 때 온 프레임은 `onUnsolicited`로 넘긴다(P4 InputParser가 쓸 자리, 지금은 버림, 로그 없음).
+- **타임아웃 300ms**(`HIDChannel.defaultTimeout`). 근거: 사전 확인 캡처의 응답 17~58ms의 약 5배, 이번 앱 실측 1~44ms(요청 28건, 2회 실행, 시간 초과 0). 채널이 응답 시간 최소·최대와 시간 초과 수를 집계해 연결 완료 로그에 남긴다. 값은 P4 이후 실사용에서 조정 가능.
+- **DeviceCatalog**(`DeviceCatalog.swift`, 순수 로직은 `DeviceModels.swift`): `HIDInterfaceInfo`, `DeviceIdentity`(D11 match), `PhysicalDevice`, `DeviceGrouping`, `DeviceMatching`. 선택 장치의 키보드 인터페이스(0x01/6) = A, 벤더 인터페이스(0xFF00 이상) = B로 보고 장치 ID와 IOHIDEventService ID를 `KeypadIDStore`(EventSuppressor가 읽음)에 넣는다. 선택 장치가 없거나 해제되면 비운다. 연결·해제·이벤트 서비스 등장 때마다 다시 계산한다.
+- **묶음 기준과 실제 값**: 1순위 조상 `IOUSBHostDevice`의 registry ID(IOHIDDevice 서비스에서 `IORegistryEntryGetParentEntry`로 최대 8단계 위), 없으면 VID+PID+LocationID, 그것도 없으면 인터페이스 단독. 근거: USB 장치 하나 아래 `IOUSBHostInterface@0/@1`이 각각 AppleUserHIDDevice를 갖는 구조(ioreg 확인)라 두 인터페이스가 같은 IOUSBHostDevice로 확실히 묶이고, 같은 VID/PID의 장치 두 대도 서로 다른 IOUSBHostDevice라 구분된다. LocationID는 USB가 아닌 연결(Bluetooth 등)에서 쓰는 2순위. 이 Mac의 실제 값(device 로그): 6x4F 묶음 기준 `IOUSBHostDevice 0x100002d5a`, A(0x01/6) 장치 0x100002d64 이벤트 0x100002d70, B(0xFF00/1) 장치 0x100002d65 이벤트 0x100002d72, LocationID 0x20100000(두 인터페이스 같음). Magic Keyboard(Bluetooth)는 IOUSBHostDevice가 없어 `VID 0x4c PID 0x321 LocationID 0x7b1a3de3` 기준으로 4개 인터페이스가 묶였다(기본 필터를 통과해 후보에 보인다).
+- **기본 필터와 식별 정보**: 키보드 인터페이스 + usage page 0xFF00 이상 인터페이스를 함께 가진 장치만 후보(`isDefaultCandidate`). 식별 정보는 VID, PID, 제조사, 제품명, 시리얼(미보고면 nil). 대조(D11): 저장된 match에 시리얼이 있으면 VID+PID+시리얼, 없으면 VID+PID+제품명. 일치 장치가 2대 이상이면 먼저 인식된(`sequence`가 작은) 1대를 쓰고 `matchCount>1` 경고(device 로그, 메뉴).
+- **시리얼 보고 여부(설계 9장 미확인 항목): 보고한다.** IOHIDDevice SerialNumber 속성이 `0379D03475183D41520000000000`(IOUSBHostDevice의 USB Serial Number와 같은 값). 두 인터페이스 모두 같은 값. 그래서 임시 선택 장치의 match에 시리얼이 들어간다.
+- **설정 파일**(`Clasp/Domain/ConfigStore.swift`): 설계 6.1 경로 그대로 `~/Library/Application Support/Clasp/config.json`. `activeDeviceId`, `devices[].id/driver/match`(vendorId, productId, manufacturer, product, serial 또는 null)만 읽고 쓴다. 나중에 추가될 필드(keys, bindings, led, ui, pause 등)는 **지우지 않는다**: 파일 전체를 JSON 트리(`JSONValue`)로 읽어 보관하고 P3가 아는 필드만 바꿔 다시 쓴다(같은 id의 기존 장치 항목은 driver/match만 덮어씀). 파일이 깨져 있으면 덮어쓰지 않고 오류를 메뉴에 표시한다. 선택된 장치가 없으면 VID/PID가 0x8089/0x0008인 장치를 `dev-1`로 저장한다(`pickDefaultDeviceIfNeeded`, "P7c에서 장치 선택 화면으로 대체" 주석). 이번 실행 결과 파일: activeDeviceId `dev-1`, driver `sayodevice-6x4f`, match {vendorId 32905, productId 8, manufacturer SayoDevice, product SayoDevice 6x4F, serial 0379D03475183D41520000000000}, schemaVersion 1. 키는 정렬해 pretty-print.
+- **KeypadDevice / SayoDevice6x4F**(`KeypadDevice.swift`, `SayoDevice6x4F/SayoDevice6x4F.swift`): 프로토콜은 keyCount, state, ledState, writeWarning, connect/disconnect/setLED(키 이벤트 스트림은 P4). 드라이버는 연결 시 열기 → 제품명 요청(F11, 선택 장치에만) → 24키 LED 프레임 읽기를 보관해 LED 쓰기의 바탕으로 쓴다. `setLED`: 보관 프레임(없으면 읽기) → `FrameCodec.patchLED` → 쓰기 → 에코 확인, 에코 없으면 1회 재시도, 그래도 없으면 `echoMissing`을 던지고 `writeWarning`을 세워 메뉴에 경고(보관 프레임은 버려 다음에 다시 읽음). Save는 보내지 않는다(D4). ledState는 연결 시 읽은 값으로 채우고 해제 시 비운다. 응답 체크섬 불일치는 `invalidResponse` 오류로 처리하고 원본 바이트를 device 로그에 남긴다. 제품명 응답이 없으면 `.noResponse`로 두고 LED 읽기·쓰기는 하지 않는다(경고를 보고 그래도 쓸지 정하는 화면은 P7c).
+- **KeypadFinder 삭제**: DeviceCatalog로 대체. `KeypadIDStore`는 add/remove/setEventServices 대신 `set(_:)`(선택 장치 전체 교체)로 단순화(`SuppressionPolicy` 판정 로직은 그대로, store 테스트 한 건 교체). EventSuppressor는 변경 없음.
+- **이벤트 서비스 ID(D1, F12)**: 선택 장치 인터페이스 아래 IOHIDEventService ID를 EventSuppressor의 store에 넣는다(장치 서비스 ID가 아님). 이번 실행: A 0x100002d70, B 0x100002d72. 연결 때마다 새로 찾고 해제 때 지운다. 핫플러그 때 이벤트 서비스가 늦게 붙는 경우는 `IOServiceAddMatchingNotification`(IOHIDEventService)으로 다시 계산한다(P1 방식을 HIDTransport로 옮김).
+- **잠자기·재연결 판단**: 연결·해제는 매칭·제거 콜백만으로 갱신된다(깨어난 뒤 장치가 다시 매칭되면 같은 경로). 추가로 `NSWorkspace.didWakeNotification`을 받으면 선택 장치의 이벤트 서비스 ID를 한 번 다시 확인하고(`rescanSelected`, 바뀌면 갱신) 로그를 남기는 안전망을 뒀다(폴링 없음). 실제 잠자기·재연결·재시동은 시험하지 못했다(아래 사용자 확인).
+- **메뉴바 진단**(`Clasp/UI/DeviceDiagnosticsMenu.swift`, MenuBarContent에서 호출): 선택 장치 요약·연결 상태·응답 확인 결과·경고(같은 식별 정보 2대 이상, 쓰기 실패, 설정 파일 오류, 0xe00002c5 안내), "장치 정보" 하위 메뉴(후보마다 제품명/제조사/VID/PID/시리얼 보고 여부/묶음 기준/인터페이스별 page·usage·장치 ID·이벤트 서비스 ID·LocationID, "device 로그에 남기기" 버튼), "LED 시험"(Key ID 0~23 Picker + 고정 색 5종 Picker + 적용 버튼 + 결과 줄 + "응답 63바이트를 로그에 남기기"), "LED 전부 끄기"(24키 000000 쓰기 24회). 색 입력은 메뉴에서 텍스트를 받기 어려워 고정 목록(빨강·초록·파랑·흰색·끔)으로 했다. 장치 정보는 device 로그에도 연결·변화 때마다 같은 문장으로 남는다. 이 메뉴 동작은 앱을 눌러 보지 못했고(GUI 조작 불가) 코드와 빌드로만 확인했다.
+- **응답 캡처**(P2 인계): 개발용 실행 인자 `-ClaspCaptureP3`이 있으면 연결 직후 제품명 응답·Key ID 20의 LED 응답·Key ID 20의 키 매핑 응답(읽기만) 63바이트를 device 로그에 남기고, Key ID 20에 LED 쓰기 1회(`ff0000`), 1.5초 뒤 원래 색(`123456`)으로 복원(Save 없음)하며 송수신 프레임을 모두 남긴다. 메뉴의 "응답 63바이트를 로그에 남기기"는 쓰기 없이 같은 덤프만 한다. 캡처 바이트는 `docs/clasp-preflight-report.md` 3-1 "추가 확인(Clasp P3 앱 캡처, 2026-11-25)"에 그대로 기록했다. 같은 실행을 두 번 해 바이트가 같음을 확인. LED가 실제로 빨강으로 바뀌었다 돌아온 것은 눈으로 보지 못했고 프레임·에코로만 확인했다.
+- **체크섬 확인 결과**: 실제 응답의 체크섬이 F5 규칙(`FrameCodec.checksum`)과 모두 일치했다. 앱이 `parseConfigResponse`(체크섬 불일치를 오류로 처리)로 읽은 LED 24키(Key ID 0~23) 전부, 키 매핑 Key ID 20, 제품명 응답(`isChecksumValid`)에서 실패 0건. `parseConfigResponse`는 고치지 않았다.
+- **추가한 테스트**(전체 73개 통과): `CapturedFrameTests`(캡처 4프레임: 체크섬 규칙 일치, LED·키 매핑 응답 파싱 성공, 한 바이트 변조 시 체크섬 오류, 패치 결과가 앱이 실제로 보낸 쓰기 프레임과 바이트 동일, `patchLEDChangesOnlyIndex1_2_and_27_28_29`(인덱스 기준 명시), 복원, 키 매핑 [28] usage 읽기, 섹션 오류, 제품명 응답 확인, 에코, `ResponseMatch` 대응 조건), `DeviceModelsTests`(묶기 3, 기본 필터, 식별 정보, match 대조(시리얼 있음/없음), 미연결, 2대 이상은 먼저 인식된 1대 + 경고, 시리얼로 구분, 선택 장치 A/B ID 변환, 다른 장치 ID 미포함, 기호적 값), `ConfigStoreTests`(ClaspTests: 파일 없음, match 저장·null 시리얼, 모르는 필드 보존, 장치 추가, 깨진 파일은 오류), SuppressionPolicyTests의 store 테스트 교체.
+- 빌드(clean build)·테스트 성공, Swift 6 경고·오류 없음(AppIntents 메타데이터 건너뜀 메시지만 있음).
+- **앱 실행 확인**(device 로그): 장치 묶음·식별 정보·시리얼 보고·이벤트 서비스 ID·응답 확인("응답 확인됨(제품명 SayoDevice 6x4F)")·LED 24/24 읽기·캡처·종료 시 "HIDChannel 닫음", "HIDTransport 중지", "이벤트 탭 중지"를 확인했다. 확인 후 앱을 종료했다.
 
 ### 설계와 달라진 점
+- **제품명 응답의 [3]이 0x3c가 아니라 0x34**였다. 설계 F11은 "응답에 UTF-16LE로 들어 있다"만 말하므로 위반은 아니지만, 대응 조건을 `[0]=0x12 + 제품명 포함`으로 두고 [3]은 보지 않는다. 제품명 위치 [7]은 한 건의 관찰이라 코드는 위치를 가정하지 않는다.
+- 입력 리포트를 위해 IOHIDManager가 아니라 **선택 인터페이스를 `IOHIDDeviceOpen`으로 연다**(매니저는 모든 HID 장치를 매칭하므로 열면 후보 목록의 다른 장치까지 열게 된다. D11 "다른 장치에는 아무것도 보내지 않는다"를 지키려는 선택). 설계 5.1의 "IOHIDManager 래퍼"는 그대로.
+- 설계 7장 "HID 열기 실패 0xe00002c5" 경로는 `IOHIDDeviceOpen` 결과에 적용한다.
 
 ### 사용자 확인 필요 항목
+- 키패드를 뺐다 꽂은 뒤, 그리고 잠자기에서 깨운 뒤: 메뉴의 "선택 장치의 이벤트 서비스"가 다시 찾음이 되고, 이벤트 서비스 ID가 바뀌어도 입력 차단이 유지되는지, "응답 확인됨"으로 돌아오는지(설계 9장 미확인 항목). 방법: 메뉴 "장치 정보", `/usr/bin/log stream --predicate 'subsystem == "Clasp" AND category == "device"' --level info`. 재시동 후도 같다.
+- LED 시험: 메뉴 "LED 시험"에서 Key ID와 색을 골라 적용했을 때 해당 키 LED 색이 실제로 바뀌는지, "LED 전부 끄기"가 24키를 끄는지(쓰기 후 USB를 뺐다 꽂으면 원래 색으로 돌아옴, Save 안 함). 나는 Key ID 20의 쓰기·복원을 프레임·에코로만 확인했고 눈으로는 못 봤으며, 전부 끄기는 실행하지 않았다.
+- Karabiner-Elements의 이 키패드 Modify events를 켠 상태에서 앱을 실행했을 때 메뉴에 0xe00002c5 안내가 보이는지(이번 실행은 열기 성공, 재현하지 못함).
+- Magic Keyboard가 "후보"에 보이는 것: 기본 필터(키보드 + 0xFF00 이상 인터페이스)를 통과한다. 설계 D11 그대로라 두었다.
 
 ### 다음 단계로 넘길 것
+- P4: `HIDChannel.onUnsolicited`로 B의 reportID 0x21 입력(종류 `10`의 [8] Key ID)을 받아 InputParser를 만든다. 주기 리포트(`00 28 01 06`, `00 07 NN 0b`)도 여기로 온다.
+- P6: 앱 종료 시 24키 LED 끄기(6.4), 장치 연결 시 전체 LED 동기화는 아직 없음. `KeypadInputModel`(P1·P3 임시 모델)은 Coordinator로 대체.
+- P7c: 임시 선택 장치 저장(`pickDefaultDeviceIfNeeded`)을 장치 선택 화면으로 대체. 응답 확인 실패 시 "그래도 쓸지" 선택, 드라이버 선택 UI.
+- 타임아웃 300ms는 실사용에서 시간 초과가 보이면 조정(채널이 최소·최대 응답 시간을 집계해 로그에 남김).
+- `KeypadDevice` 프로토콜에 키 이벤트 스트림과 키 배열은 아직 없다.
 
 ### 검증 결과

@@ -24,6 +24,10 @@ struct MenuBarContent: View {
 
         Divider()
 
+        DeviceDiagnosticsMenu(model: keypad)
+
+        Divider()
+
         Text(keypadText)
         Text("A 장치 \(registryText(keypad.ids.a.device)) / 이벤트 \(listText(keypad.ids.a.eventServices))")
         Text("B 장치 \(registryText(keypad.ids.b.device)) / 이벤트 \(listText(keypad.ids.b.eventServices))")
@@ -62,7 +66,7 @@ struct MenuBarContent: View {
     }
 
     private var keypadText: String {
-        keypad.ids.isEmpty ? "키패드: 찾지 못함" : "키패드: 찾음"
+        keypad.ids.isEmpty ? "선택 장치의 이벤트 서비스: 찾지 못함" : "선택 장치의 이벤트 서비스: 찾음"
     }
 
     private func registryText(_ id: UInt64?) -> String {
