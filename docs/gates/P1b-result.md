@@ -21,8 +21,7 @@
 
 | 앱 | 시험 항목 | 대상 앱이 앞에 있을 때 | 대상 앱이 뒤에 있을 때 |
 |---|---|---|---|
-| Logic Pro | ⌘B (keystroke, 바운스) | 실행: O / 앞으로: - (사용자 보고 "마찬가지") | 실행: X / 앞으로: (미기록) |
-| Logic Pro | ⌥⌘E (keystroke, MIDI 내보내기) | 시험 안 함 | 시험 안 함 |
+| Logic Pro | ⌘B 또는 ⌥⌘E (keystroke, 어느 항목인지 미기록) | 실행: O (사용자 보고 "마찬가지") / 앞으로: - | 실행: X / 앞으로: (미기록) |
 | Lightroom Classic | ⌘⇧E (keystroke, 내보내기 대화상자) | 시험 안 함 | 시험 안 함 |
 | Lightroom Classic | 메뉴 파일 > 사전 설정으로 내보내기 > for_Instagram | 실행: O (로그 성공 2회) / 앞으로: - | 실행: X (2번째 단계 없음) / 앞으로: (미기록) |
 
