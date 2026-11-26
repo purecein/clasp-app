@@ -510,11 +510,34 @@ e2ae66d
 fbb6149
 
 ### 한 일
+- Clasp/UI/PressHUD.swift: `PressHUDPanel`(NSPanel) + `PressHUD`(표시·교체·페이드).
+  - 패널: styleMask [.borderless, .nonactivatingPanel], canBecomeKey/canBecomeMain false, ignoresMouseEvents true(클릭 통과), hidesOnDeactivate false, becomesKeyOnlyIfNeeded, isFloatingPanel, 투명 배경·그림자, animationBehavior .none.
+  - level `.statusBar`(실행 시 CGWindowList layer 25 확인). 근거: 일반 창·Dock 위, fullScreenAuxiliary와 함께 전체 화면 앱 Space 위. `.screenSaver`는 메뉴·시스템 UI까지 가려 쓰지 않음.
+  - collectionBehavior [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle].
+  - 띄우기는 `orderFrontRegardless()`만. makeKey·NSApp.activate 호출 없음. 표시 중 새 누름은 대기 없이 내용 교체 + 진행 중 페이드를 끊고 알파 1로 + 타이머 재시작(generation 카운터로 이전 타이머·페이드 완료 처리가 새 표시를 내리지 않게 함).
+- Clasp/UI/PressHUDView.swift: 화면 설계 7절 그대로(360×150, 모서리 22, 배경 #1C1C1E α0.86, 6행×4열 격자 셀 12×13 간격 3, 키 이름 26 bold / 앱 13 / 동작 12 / 결과 점+문구). 테두리·누른 칸 색 = 그 키 LED 색(없으면 #636366). 테두리 α는 실행됨 0.9, 나머지 0.35(화면 설계와 같음). 결과 문구·색: 실행됨(#30D158), 앱 실행 안 됨 · 동작 안 함(#8E8E93), 앱이 앞에 없음 · 동작 안 함(#FFD60A), 바인딩 없음(#8E8E93, 앱 "—"), 동작 미지정 · 동작 안 함(#8E8E93), 실행 실패 · 이유(#FF9F0A). 키 이름 없으면 "키 N"(N=Key ID, 화면 설계의 "키 17"과 같은 방식).
+- Clasp/UI/PressHUDScreen.swift: `PressHUDScreenPicker`(순수: CG→AppKit 좌표 변환, 화면 선택)와 `FrontWindowLocator`.
+  - 창 찾기: CGWindowListCopyWindowInfo(.optionOnScreenOnly, .excludeDesktopElements)는 앞→뒤 순서. 대상 앱 PID(NSRunningApplication.runningApplications(withBundleIdentifier:))가 소유한 layer 0, alpha>0, 한 변 64pt 이상인 첫 창. 읽는 값은 소유 PID·bounds·layer·alpha뿐이라 **화면 기록 권한 불필요**(창 제목·이미지만 권한 대상이라 쓰지 않음). 실행 확인: 권한을 따로 준 적 없는 상태에서 Xcode 창을 찾아 "창=있음" 로그.
+  - 화면 선택 규칙: 창이 있으면 겹치는 넓이가 가장 큰 화면(동률이면 앞의 화면) → 창이 없거나 어느 화면과도 겹치지 않으면 마우스가 있는 화면 → 그것도 없으면 NSScreen.screens.first. 패널은 그 화면 frame의 중앙.
+  - CG 좌표(위쪽 원점) → AppKit(아래쪽 원점): y = 기본 화면(screens[0]) 높이 − maxY.
+- Clasp/UI/PressHUDConfig.swift: 상수 한 곳. 표시 1200ms(음량·밝기 HUD보다 약간 짧게, 연타해도 거슬리지 않고 읽을 만한 길이), 실패 2200ms(이유 문구를 읽도록), 페이드 0.25초. `PressHUDPolicy.shouldShow(pressHudEnabled, paused, settingsWindowOpen)`: 표시 여부 판단은 이 한 곳(순수).
+- Coordinator: PressHUD 소유. emit에서 PressHUDPolicy 통과 시 표시. 실행 실패 알림은 `!config.ui.pressHud`일 때만(표시가 켜져 있으면 표시가 대신하므로 중복 없음, P6a 주석대로). 일시 정지로 바꾸면 표시를 즉시 닫는다. 일시 정지 중에는 handleKey가 결과를 내보내지 않으므로(확인) 표시도 없다. settingsWindowOpen은 handleKey에서 이미 걸러지고 정책에도 들어 있다(P7a 연결 자리).
+- KeyPressResult에 appBundleId 추가(Q6 창 찾기용). PressDecision.result가 채움.
+- 메뉴바 "키 누름 표시" 토글(MenuBarContent) → `Coordinator.setPressHudEnabled`: 바꾸는 즉시 persist(BindingStore 원자적 저장). 저장 실패면 config가 그대로라 토글이 되돌아간다(실패는 configIssues·로그). 끄면 표시 중인 HUD도 닫는다.
+- DEBUG 개발 메뉴 "키 누름 표시 미리보기": 결과 6종 + "실행됨(최전면 앱 창 기준 화면)". 근거: 키패드를 누를 수 없는 환경에서 표시·화면 선택·최전면 불변을 눈·로그로 확인. 활성 장치의 실제 바인딩(첫 항목)·키 이름을 쓰고 지어낸 장치 데이터 없음. 바인딩 없음 미리보기는 바인딩에 없는 가장 작은 Key ID. ui.pressHud 설정과 무관하게 띄움. 표시 직후 100/500/1500ms에 NSWorkspace 최전면 앱을 로그.
+- 테스트 PressHUDTests(7): 창이 있는 화면, 두 화면에 걸친 창은 넓은 쪽, 창 없음→마우스 화면, 창이 화면 밖→마우스, 모두 없음→nil, CG→AppKit 변환, 표시 정책 4조합. 화면 사각형은 임의의 예시값(장치 데이터 아님).
 
 ### 설계와 달라진 점
+- 없음. 설계가 정하지 않은 부분의 해석: (1) 동작 미지정의 표시 문구는 화면 설계에 그림이 없어 "동작 미지정 · 동작 안 함"(회색)으로 정함. (2) 알림 조건을 `!pressHud`로만 둠: 표시가 켜져 있는데 설정 창이 열린 사이(Q7)에 끝난 실패는 표시도 알림도 없이 로그만 남는다(키 누름 시점에 이미 걸러져 거의 없는 경로). (3) 저장 시점: 8.6이 "일반 설정은 바꾸는 즉시 반영, Q4 저장 버튼은 키 편집 화면에만"이라고 하므로 Q4와 충돌 없음. 단 P7a에서 키 편집 draft가 있을 때도 이 토글은 draft와 무관하게 config.json의 ui만 바꾼다(persist는 현재 config 위에서 ui만 교체).
 
 ### 사용자 확인 필요 항목
+- 실제 키패드 키를 눌러 HUD가 뜨고 대상 앱이 최전면으로 남아 동작이 실행되는지(Lightroom Classic·Logic Pro).
+- 전체 화면 앱 Space 위에 뜨는지, 다른 Spaces·두 번째 화면에서 대상 앱 창 쪽에 뜨는지(여기서는 단일 Space·한 화면에서 layer 25와 화면 선택 로그만 확인).
+- 화면 모양(스크린샷 권한이 없어 눈으로 못 봄: `screencapture` 실패) — 메뉴바 > 개발 (DEBUG) > 키 누름 표시 미리보기에서 6종을 보고 화면 설계와 같은지.
+- 표시 시간(1.2초/실패 2.2초)·페이드(0.25초) 값이 적당한지(PressHUDConfig.swift).
 
 ### 다음 단계로 넘길 것
+- P7a: 설정 창 열림/닫힘 때 `Coordinator.settingsWindowOpen` 설정(HUD는 이미 정책에서 처리). 일반 설정 화면에 키 누름 표시 토글을 같은 `setPressHudEnabled`로 연결(8.6).
+- 제안 ②(실행해 보기)가 생기면 DEBUG 미리보기·KeyPressResult 재사용 가능.
 
 ### 검증 결과

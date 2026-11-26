@@ -16,7 +16,7 @@ import OSLog
 ///  3. 키를 누른 시점의 최전면 앱(NSWorkspace.frontmostApplication)을 읽는다
 ///  4. PressDecision(순수): 바인딩 없음 → 동작 미지정 → 앱 실행 안 됨 → 앱이 앞에 없음 → 실행
 ///  5. 실행이면 앞에 있는 인스턴스의 PID로 ActionExecutor. 대상 앱을 앞으로 가져오지 않는다(D2).
-///  6. 결과(KeyPressResult)를 onPressResult로 내보내고 action 로그에 남긴다. 실행 실패는 알림(FailureNotifier).
+///  6. 결과(KeyPressResult)를 action 로그에 남기고 키 누름 표시(PressHUD)로 보낸다. 표시를 끈 경우(ui.pressHud false)에만 실행 실패를 알림(FailureNotifier)으로 알린다.
 @MainActor
 @Observable
 final class Coordinator {
@@ -27,7 +27,7 @@ final class Coordinator {
     private(set) var configIssues: [String]
     private(set) var lastPress: KeyPressResult?
 
-    /// 키 누름 결과 수신(P6b 키 누름 표시가 연결). 일시 정지 중에는 호출하지 않는다.
+    /// 키 누름 결과 수신(추가 관찰용. 키 누름 표시는 Coordinator가 직접 부른다). 일시 정지 중에는 호출하지 않는다.
     @ObservationIgnored var onPressResult: ((KeyPressResult) -> Void)?
     /// 설정 창 열림(Q5). P7a에서 연결한다.
     @ObservationIgnored var settingsWindowOpen = false
@@ -39,6 +39,7 @@ final class Coordinator {
     @ObservationIgnored private let store: BindingStore
     @ObservationIgnored private let executor = ActionExecutor()
     @ObservationIgnored private let notifier = FailureNotifier()
+    @ObservationIgnored private let hud = PressHUD()
     @ObservationIgnored private var canSave: Bool
     /// 동작 실행은 한 번에 하나씩, 누른 순서대로(keySequence 지연 중 다음 키가 와도 섞이지 않게).
     @ObservationIgnored private var actionTail: Task<Void, Never>?
@@ -94,6 +95,16 @@ final class Coordinator {
         }
     }
 
+    /// 키 누름 표시 켜기·끄기(D13, 8.1 바로가기·8.6). 일반 설정 항목이므로 바꾸는 즉시 config.json에 저장한다(8.6: Q4의 저장 버튼은 키 편집 화면에만 적용).
+    func setPressHudEnabled(_ value: Bool) {
+        guard config.ui.pressHud != value else { return }
+        var next = config
+        next.ui.pressHud = value
+        guard persist(next) else { return }  // 저장 실패면 config가 그대로라 메뉴 토글도 되돌아간다(실패는 configIssues·로그)
+        Logger.ui.info("키 누름 표시 \(value ? "켬" : "끔", privacy: .public)")
+        if !value { hud.hideNow() }
+    }
+
     // MARK: 일시 정지 (Q3, 6.4, 8.1)
 
     func setPaused(_ value: Bool) {
@@ -104,6 +115,7 @@ final class Coordinator {
         next.pause.paused = value
         _ = persist(next)  // 저장 실패해도 이번 실행의 상태는 바꾼다(실패는 configIssues·로그)
         ledSync.setPaused(value)
+        if value { hud.hideNow() }
         // 입력 차단은 건드리지 않는다: EventSuppressor는 계속 동작한다.
     }
 
@@ -170,12 +182,42 @@ final class Coordinator {
         let name = result.keyName.map { " \($0)" } ?? ""
         Logger.action.info("키 \(result.keyID, privacy: .public)\(name, privacy: .public) 앱=\(result.appName ?? "-", privacy: .public) 동작=\(result.actionSummary ?? "-", privacy: .public) 결과=\(result.outcome.label, privacy: .public)")
         onPressResult?(result)
-        // P6b 전에는 키 누름 표시가 없으므로 ui.pressHud 값과 관계없이 항상 알림 경로를 쓴다(설계 7장: 표시를 꺼 두었으면 알림 1회).
-        // P6b에서 pressHud가 true면 표시가 대신하도록 이 조건을 `!config.ui.pressHud`로 바꾼다.
-        if case .failed(let reason) = result.outcome {
+        if PressHUDPolicy.shouldShow(pressHudEnabled: config.ui.pressHud, paused: paused, settingsWindowOpen: settingsWindowOpen) {
+            hud.show(result)
+        }
+        // 실행 실패 알림은 표시를 꺼 두었을 때만(설계 D13·7장: 표시가 알림을 대신한다). 표시가 켜져 있으면 알림을 보내지 않아 중복이 없다.
+        if case .failed(let reason) = result.outcome, !config.ui.pressHud {
             let label = result.keyName ?? "키 \(result.keyID)"
             notifier.notify(keyID: result.keyID, title: "Clasp: \(label) 동작 실패",
                             body: "\(result.appName ?? "") \(result.actionSummary ?? "") — \(reason)")
         }
     }
+
+#if DEBUG
+    /// 개발 메뉴의 키 누름 표시 미리보기. 키패드가 없어도 결과 6종 표시를 눈으로 확인하려고 둔다(DEBUG 한정).
+    /// 활성 장치의 실제 바인딩(첫 항목)·키 이름을 쓰고, 바인딩이 없는 키는 바인딩에 없는 Key ID 중 가장 작은 것을 쓴다.
+    /// ui.pressHud 설정과 관계없이 띄운다(표시 자체를 확인하는 용도). frontOverride가 있으면 그 앱 창 기준(화면 선택 확인용).
+    func previewPressHud(_ outcome: PressOutcome, bundleIdOverride: String? = nil) {
+        let device = config.activeDevice
+        let bound = device?.bindings.first
+        var result: KeyPressResult
+        if case .noBinding = outcome {
+            let free = (0..<(KeyLayout.rows * KeyLayout.columns)).first { device?.binding(forKeyID: $0) == nil } ?? 0
+            result = PressDecision.result(keyID: free, device: device, binding: nil, outcome: outcome)
+        } else {
+            result = PressDecision.result(keyID: bound?.keyId ?? 0, device: device, binding: bound, outcome: outcome)
+        }
+        if let bundleIdOverride { result.appBundleId = bundleIdOverride }
+        let before = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
+        hud.show(result)
+        Logger.ui.info("키 누름 표시 미리보기 \(outcome.label, privacy: .public) 최전면 앱 표시 전=\(before, privacy: .public)")
+        Task { [before] in
+            for delay in [100, 500, 1500] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                let now = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-"
+                Logger.ui.info("키 누름 표시 미리보기 +\(delay, privacy: .public)ms 최전면 앱=\(now, privacy: .public) \(now == before ? "변화 없음" : "변함", privacy: .public)")
+            }
+        }
+    }
+#endif
 }

@@ -39,6 +39,8 @@ nonisolated struct KeyPressResult: Sendable, Equatable {
     /// keys(D9)의 이름. 없으면 nil("키 N"으로 표시하는 것은 표시 쪽)
     var keyName: String?
     var appName: String?
+    /// 대상 앱의 Bundle ID. 키 누름 표시가 대상 앱의 가장 앞 창이 있는 화면을 찾는 데 쓴다(Q6).
+    var appBundleId: String?
     var actionSummary: String?
     var ledColor: RGB?
     var outcome: PressOutcome
@@ -91,6 +93,7 @@ nonisolated enum PressDecision: Sendable, Equatable {
             keyID: keyID,
             keyName: device?.keyName(forKeyID: keyID),
             appName: binding?.app.name,
+            appBundleId: binding?.app.bundleId,
             actionSummary: binding?.action?.summary,
             ledColor: binding?.ledColor,
             outcome: outcome)

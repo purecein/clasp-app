@@ -72,10 +72,23 @@ final class DevMenuModel {
 
 struct DevMenu: View {
     let model: DevMenuModel
+    let coordinator: Coordinator
 
     var body: some View {
         Menu("개발 (DEBUG)") {
             Text(model.lastResult)
+            Menu("키 누름 표시 미리보기") {
+                Button("실행됨") { coordinator.previewPressHud(.executed) }
+                Button("앱 실행 안 됨") { coordinator.previewPressHud(.appNotRunning) }
+                Button("앱이 앞에 없음") { coordinator.previewPressHud(.appNotFrontmost) }
+                Button("바인딩 없음") { coordinator.previewPressHud(.noBinding) }
+                Button("동작 미지정") { coordinator.previewPressHud(.actionUnspecified) }
+                Button("실행 실패") { coordinator.previewPressHud(.failed(reason: "메뉴 항목을 찾지 못함")) }
+                Divider()
+                Button("실행됨 (최전면 앱 창 기준 화면)") {
+                    coordinator.previewPressHud(.executed, bundleIdOverride: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+                }
+            }
             Menu("메뉴 구조 덤프") {
                 ForEach(model.apps) { app in
                     Button("\(app.name) (\(app.bundleId))") { model.dumpMenu(of: app) }

@@ -48,6 +48,12 @@ struct MenuBarContent: View {
 
         Divider()
 
+        Toggle("키 누름 표시", isOn: Binding(
+            get: { coordinator.config.ui.pressHud },
+            set: { coordinator.setPressHudEnabled($0) }
+        ))
+        .help("키를 누르면 화면 가운데에 누른 키와 결과를 잠깐 보여 줍니다")
+
         Button(coordinator.paused ? "다시 시작" : "일시 정지") {
             coordinator.setPaused(!coordinator.paused)
         }
@@ -56,7 +62,7 @@ struct MenuBarContent: View {
 #if DEBUG
         Divider()
 
-        DevMenu(model: dev)
+        DevMenu(model: dev, coordinator: coordinator)
 #endif
 
         Divider()
