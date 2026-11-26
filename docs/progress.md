@@ -395,3 +395,25 @@ e6bd17f
   - 2. Clasp 종료 시 24키 LED 모두 꺼짐(D6)
   - 3. 대상 앱 실행 중 키패드를 다시 꽂으면 LED가 다시 맞춰짐(6.4 장치 연결 시 전체 동기화)
 - P5 사용자 확인 완료
+
+## P6a BindingStore, ActionExecutor, Coordinator, 일시 정지
+
+### 시작 커밋
+e2ae66d
+
+### 사용자 결정 (시작 전, 2026-11-26)
+- 동작 JSON 형식(설계 6.1 예시에 menu만 있어 정함)
+  - keystroke: `{"type":"keystroke","key":"b","modifiers":["cmd"]}`
+  - keySequence: `{"type":"keySequence","steps":[{"key":"a","modifiers":["cmd"]},{"key":"e","modifiers":["option","cmd"],"delayMs":200}]}` — delayMs는 그 단계 앞의 대기, 없으면 기본값(구현이 정하고 기록)
+  - menu: 설계 6.1 그대로 `{"type":"menu","path":[...]}`
+  - 수정키 이름 cmd / option / shift / control(P1b와 같음)
+
+### 한 일
+
+### 설계와 달라진 점
+
+### 사용자 확인 필요 항목
+
+### 다음 단계로 넘길 것
+
+### 검증 결과
