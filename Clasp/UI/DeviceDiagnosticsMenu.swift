@@ -19,8 +19,8 @@ struct DeviceDiagnosticsMenu: View {
         if let warning = model.writeWarning {
             Text("경고: \(warning)")
         }
-        if let error = model.configError {
-            Text("경고: \(error)")
+        ForEach(Array(model.coordinator.configIssues.enumerated()), id: \.offset) { _, issue in
+            Text("경고: \(issue)")
         }
 
         Text("LED: " + model.ledSummary)

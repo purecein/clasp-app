@@ -25,7 +25,7 @@ struct LEDTestColor: Identifiable, Hashable {
 }
 
 /// P3 임시 모델: 장치 목록(DeviceCatalog)·선택 장치 연결(SayoDevice6x4F)·입력 차단 상태를 메뉴에 노출한다.
-/// P6의 Coordinator로 대체될 수 있다. 메뉴가 열릴 때(NSMenu 추적 시작)와 장치 변화 때만 상태를 갱신한다. 폴링 없음(N2).
+/// 메뉴가 열릴 때(NSMenu 추적 시작)와 장치 변화 때만 상태를 갱신한다. 폴링 없음(N2).
 @MainActor
 @Observable
 final class KeypadInputModel {
@@ -45,7 +45,6 @@ final class KeypadInputModel {
     private(set) var duplicateCount = 0
     private(set) var connectionState: KeypadConnectionState = .disconnected
     private(set) var writeWarning: String?
-    private(set) var configError: String?
     private(set) var deviceInfoLines: [String] = []
     private(set) var deviceSummary = "선택된 장치 없음"
     private(set) var ledSummary = ""
@@ -58,14 +57,9 @@ final class KeypadInputModel {
     @ObservationIgnored private let transport: HIDTransport
     @ObservationIgnored private let catalog: DeviceCatalog
     @ObservationIgnored private let suppressor: EventSuppressor
-    @ObservationIgnored private let configStore = ConfigStore()
-    @ObservationIgnored private var config = ConfigFile()
     @ObservationIgnored private var driver: SayoDevice6x4F?
-    /// P4 임시 수신부. P6 Coordinator로 대체한다.
-    @ObservationIgnored private let keyEventSink = KeyEventSink()
-    /// P5 임시 LED 동기화. P6 Coordinator로 대체한다.
-    @ObservationIgnored private let appMonitor = AppMonitor()
-    @ObservationIgnored private let ledSync: LEDSynchronizer
+    /// 키 이벤트 처리, LED 동기화, 설정 파일, 일시 정지(P6a)
+    let coordinator = Coordinator()
     @ObservationIgnored private var connectCount = 0
     @ObservationIgnored private var isShutDown = false
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
@@ -78,14 +72,13 @@ final class KeypadInputModel {
     static let terminationLEDTimeout: Duration = .seconds(3)
 
     init() {
-        ledSync = LEDSynchronizer(monitor: appMonitor, bindings: TemporaryBindings.all)
         transport = HIDTransport()
         catalog = DeviceCatalog(transport: transport)
         suppressor = EventSuppressor(store: catalog.idStore)
 
         Self.current = self
-        ledSync.onChange = { [weak self] in self?.refresh() }
-        loadConfig()
+        coordinator.onChange = { [weak self] in self?.refresh() }
+        applyStoredSelection()
         catalog.onChange = { [weak self] in self?.catalogDidChange() }
         transport.start()
         logAccess(context: "시작")
@@ -210,20 +203,8 @@ final class KeypadInputModel {
 
     // MARK: 장치 변화
 
-    private func loadConfig() {
-        do {
-            config = try configStore.load()
-            configError = nil
-        } catch {
-            configError = "설정 파일 읽기 실패(덮어쓰지 않음): \(error.localizedDescription)"
-            Logger.device.error("\(self.configError ?? "", privacy: .public)")
-            return
-        }
-        applyStoredSelection()
-    }
-
     private func applyStoredSelection() {
-        if let device = config.activeDevice, device.driver == SayoDevice6x4F.driverID {
+        if let device = coordinator.activeDevice, device.driver == SayoDevice6x4F.driverID {
             catalog.match = device.match
             Logger.device.info("저장된 선택 장치 id=\(device.id, privacy: .public) VID=0x\(String(device.match.vendorID, radix: 16), privacy: .public) PID=0x\(String(device.match.productID, radix: 16), privacy: .public) 시리얼=\(device.match.serial ?? "null", privacy: .public)")
         }
@@ -236,22 +217,16 @@ final class KeypadInputModel {
     }
 
     /// 임시: 선택된 장치가 없으면 VID/PID가 6x4F(0x8089/0x0008)인 장치를 골라 저장한다.
-    /// P7c에서 장치 선택 화면으로 바뀐다. 설정 파일을 읽지 못했으면 덮어쓰지 않는다.
+    /// P7c에서 장치 선택 화면으로 바뀐다. 설정 파일을 읽지 못해 원본을 보호 중이면 저장하지 않는다.
     private func pickDefaultDeviceIfNeeded() {
-        guard configError == nil, config.activeDevice == nil,
+        guard coordinator.canSaveConfig, coordinator.activeDevice == nil,
               let device = catalog.devices.first(where: {
                   $0.identity.vendorID == SayoDevice6x4F.vendorID && $0.identity.productID == SayoDevice6x4F.productID
               })
         else { return }
-        let stored = StoredDevice(id: "dev-1", driver: SayoDevice6x4F.driverID, match: device.identity)
-        config.setActive(stored)
-        do {
-            try configStore.save(config)
-            Logger.device.info("임시 선택 장치 저장 \(self.configStore.fileURL.path, privacy: .public) (P7c에서 장치 선택 화면으로 대체)")
-        } catch {
-            configError = "설정 파일 쓰기 실패: \(error.localizedDescription)"
-            Logger.device.error("\(self.configError ?? "", privacy: .public)")
-        }
+        let stored = (id: "dev-1", driver: SayoDevice6x4F.driverID, match: device.identity)
+        guard coordinator.selectDevice(id: stored.id, driver: stored.driver, match: stored.match) else { return }
+        Logger.device.info("임시 선택 장치 저장 (P7c에서 장치 선택 화면으로 대체)")
         catalog.match = stored.match
     }
 
@@ -260,16 +235,16 @@ final class KeypadInputModel {
         let vendor = catalog.selected?.vendorInterface
         if let driver, driver.interfaceHandle != vendor?.handle {
             Logger.device.info("선택 장치 인터페이스가 바뀌거나 해제됨: 드라이버 연결 종료")
-            ledSync.detach()  // 장치 해제: 쓰지 않음. ledState 무효화는 disconnect가 한다(6.4)
+            coordinator.deviceGone()  // 장치 해제: 쓰지 않음. ledState 무효화는 disconnect가 한다(6.4)
             driver.disconnect()
             self.driver = nil
         }
         guard driver == nil, !isShutDown, let vendor, let interface = catalog.interface(handle: vendor.handle),
-              config.activeDevice?.driver == SayoDevice6x4F.driverID
+              coordinator.activeDevice?.driver == SayoDevice6x4F.driverID
         else { return }
         let driver = SayoDevice6x4F(transport: transport, interface: interface)
         driver.onChange = { [weak self] in self?.refresh() }
-        driver.onKeyEvent = { [weak self] event in self?.keyEventSink.handle(event) }
+        driver.onKeyEvent = { [weak self] event in self?.coordinator.handleKey(event) }
         self.driver = driver
         Task {
             await driver.connect()
@@ -277,7 +252,7 @@ final class KeypadInputModel {
             // 연결(재연결 포함): ledState는 비어 있고(읽은 프레임은 쓰기 바탕으로만 보관, 6.5) 전체 동기화에서 24키를 모두 쓴다(6.4).
             if driver.state == .ready, self.driver === driver, !isShutDown {
                 connectCount += 1
-                ledSync.attach(driver, reason: connectCount == 1 ? "Clasp 시작 후 첫 연결" : "장치 연결(재연결)")
+                coordinator.deviceReady(driver, reason: connectCount == 1 ? "Clasp 시작 후 첫 연결" : "장치 연결(재연결)")
             }
             if driver.state == .ready, ProcessInfo.processInfo.arguments.contains("-ClaspCaptureP3") {
                 await captureSequence(driver, withLEDWrite: true)
@@ -313,7 +288,7 @@ final class KeypadInputModel {
         duplicateCount = catalog.resolution.matchCount
         connectionState = driver?.state ?? .disconnected
         writeWarning = driver?.writeWarning
-        ledSummary = ledSync.targetStatus + " / 마지막 동기화: " + ledSync.lastResult
+        ledSummary = coordinator.ledSummary
 
         if let selected = catalog.selected {
             deviceSummary = "선택 장치: " + (selected.identity.product ?? "(제품명 없음)")
@@ -354,8 +329,8 @@ final class KeypadInputModel {
             self?.shutdown()
             completion()
         }
-        Task { [ledSync] in
-            await ledSync.turnOffForTermination()
+        Task { [coordinator] in
+            await coordinator.turnOffForTermination()
             finish()
         }
         Task {
@@ -369,8 +344,7 @@ final class KeypadInputModel {
     private func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
-        appMonitor.stop()
-        ledSync.detach()
+        coordinator.shutdown()
         suppressor.stop()
         driver?.disconnect()
         driver = nil

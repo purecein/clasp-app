@@ -6,7 +6,9 @@
 import ClaspDevice
 import OSLog
 
-/// P5 임시 LED 동기화(설계 6.4). P6 Coordinator로 대체한다(바인딩은 P6a에서 설정 파일, 일시 정지·미리보기 추가).
+/// LED 동기화(설계 6.3·6.4). P5에서 만든 것을 Coordinator가 쓴다. 바인딩은 BindingStore(설정 파일)에서 온다.
+/// 일시 정지(Q3): 목표를 24키 모두 끔으로 바꾼다(Save 없음). 해제하면 24키 전체를 강제로 다시 쓴다.
+/// 미리보기(제안 ③)는 P7.
 ///
 /// 겹침 처리: 동기화 요청은 곧바로 쓰지 않고 "대기 범위"(전체 또는 앱 집합)에 합쳐 둔다.
 /// 쓰기 루프는 하나만 돈다. 루프는 한 차례(pass)마다 그 시점의 runningBundleIds로 목표를 계산하고
@@ -16,11 +18,14 @@ import OSLog
 @MainActor
 final class LEDSynchronizer {
     private let monitor: AppMonitor
-    private let bindings: [LEDBinding]
+    private(set) var bindings: [LEDBinding]
     private let keyCount: Int
     private weak var driver: SayoDevice6x4F?
 
     private var pendingAll = false
+    /// ledState와 관계없이 24키를 모두 쓴다(일시 정지 해제).
+    private var pendingForce = false
+    private(set) var paused = false
     private var pendingApps: Set<String> = []
     private var loopTask: Task<Void, Never>?
     private var terminating = false
@@ -29,9 +34,10 @@ final class LEDSynchronizer {
     private(set) var lastResult = "동기화 안 함"
     var onChange: (() -> Void)?
 
-    init(monitor: AppMonitor, bindings: [LEDBinding], keyCount: Int = 24) {
+    init(monitor: AppMonitor, bindings: [LEDBinding], paused: Bool, keyCount: Int = 24) {
         self.monitor = monitor
         self.bindings = bindings
+        self.paused = paused
         self.keyCount = keyCount
         monitor.onRunningChanged = { [weak self] changed in
             self?.request(reason: "앱 실행·종료", apps: changed)
@@ -54,17 +60,32 @@ final class LEDSynchronizer {
     func detach() {
         driver = nil
         pendingAll = false
+        pendingForce = false
         pendingApps = []
     }
 
-    func requestAll(reason: String) {
+    /// 설정 파일의 바인딩이 바뀌었을 때(P7 저장 시 호출 예정). 장치가 있으면 전체 동기화.
+    func updateBindings(_ bindings: [LEDBinding]) {
+        self.bindings = bindings
+        if driver != nil { requestAll(reason: "바인딩 변경") }
+    }
+
+    /// 일시 정지·해제(Q3, 6.4). 정지: 24키 끔(바뀐 키만). 해제: 전체 동기화(24키 강제).
+    func setPaused(_ value: Bool) {
+        guard paused != value else { return }
+        paused = value
+        requestAll(reason: value ? "일시 정지" : "일시 정지 해제", force: !value)
+    }
+
+    func requestAll(reason: String, force: Bool = false) {
         pendingAll = true
+        if force { pendingForce = true }
         Logger.led.info("동기화 요청(전체): \(reason, privacy: .public)")
         startLoopIfNeeded()
     }
 
     private func request(reason: String, apps: Set<String>) {
-        guard driver != nil, !terminating else { return }
+        guard driver != nil, !terminating, !paused else { return }  // 일시 정지 중에는 LED를 켜지 않는다
         let touched = LEDPolicy.keys(boundTo: apps, bindings: bindings)
         guard !touched.isEmpty else { return }  // 바인딩 대상이 아닌 앱
         pendingApps.formUnion(apps)
@@ -87,20 +108,27 @@ final class LEDSynchronizer {
     private func runLoop() async {
         while hasPending, !terminating, let driver {
             let all = pendingAll
+            let force = pendingForce
             let apps = pendingApps
             pendingAll = false
+            pendingForce = false
             pendingApps = []
 
-            let target = LEDPolicy.target(bindings: bindings, running: monitor.runningBundleIds, keyCount: keyCount)
+            let pausedAtStart = paused
+            let target = pausedAtStart
+                ? Dictionary(uniqueKeysWithValues: (0..<keyCount).map { ($0, RGB.off) })
+                : LEDPolicy.target(bindings: bindings, running: monitor.runningBundleIds, keyCount: keyCount)
             let among = all ? nil : LEDPolicy.keys(boundTo: apps, bindings: bindings)
-            let changed = LEDPolicy.changedKeys(target: target, current: driver.ledState, among: among)
-            let scope = all ? "전체" : "앱 \(apps.sorted().joined(separator: ","))"
+            let changed = force
+                ? Array(0..<keyCount)
+                : LEDPolicy.changedKeys(target: target, current: driver.ledState, among: among)
+            let scope = (all ? "전체" : "앱 \(apps.sorted().joined(separator: ","))") + (pausedAtStart ? "(일시 정지: 끔)" : "") + (force ? "(강제 24키)" : "")
             let detail = changed.map { "\($0)=\(target[$0]?.hex ?? "-")" }.joined(separator: " ")
             Logger.led.info("동기화 \(scope, privacy: .public): 바뀐 키 \(changed.count, privacy: .public)개 \(detail, privacy: .public)")
 
             var failed: [Int] = []
             for key in changed {
-                guard !terminating, self.driver === driver, let color = target[key] else { break }
+                guard !terminating, self.paused == pausedAtStart, self.driver === driver, let color = target[key] else { break }  // 쓰는 도중 정지·해제되면 다음 pass가 처리
                 do {
                     try await driver.setLED(keyID: key, color: color)
                 } catch {

@@ -21,11 +21,17 @@ struct ClaspApp: App {
     @NSApplicationDelegateAdaptor(ClaspAppDelegate.self) private var appDelegate
     @State private var accessibility = AccessibilityPermission()
     @State private var keypad = KeypadInputModel()
-    @State private var p1b = P1bTestModel()
+#if DEBUG
+    @State private var dev = DevMenuModel()
+#endif
 
     var body: some Scene {
-        MenuBarExtra("Clasp", systemImage: "keyboard") {
-            MenuBarContent(accessibility: accessibility, keypad: keypad, p1b: p1b)
+        MenuBarExtra("Clasp", systemImage: keypad.coordinator.paused ? "pause.circle" : "keyboard") {
+#if DEBUG
+            MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator, dev: dev)
+#else
+            MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator)
+#endif
         }
         .menuBarExtraStyle(.menu)
 

@@ -409,11 +409,87 @@ e2ae66d
   - 수정키 이름 cmd / option / shift / control(P1b와 같음)
 
 ### 한 일
+- Clasp/Domain/BindingStore.swift (P3 ConfigStore·P5 TemporaryBindings 대체, 둘과 ConfigStoreTests 삭제)
+  - 6.1 스키마 전체 모델: ClaspConfig(schemaVersion, activeDeviceId, led.offColor, ui.pressHud, pause.keepOnRelaunch/paused, devices[]) / DeviceConfig(id, driver, match, keys[], bindings[]) / KeyName(keyId, name) / KeyBinding(keyId, app{bundleId,name}, action?, ledColor). 이름 `Binding`은 SwiftUI와 겹쳐 `KeyBinding`.
+  - 기본값: pressHud true, keepOnRelaunch true, paused false, offColor "000000". 섹션이 없는 파일(P3 형식)은 이 기본값으로 읽힌다.
+  - 읽기 방식: JSON을 트리(JSONValue)로 읽어 모델로 옮긴다(Codable 합성을 쓰면 항목 하나의 오류가 파일 전체 실패가 되므로). 모르는 동작 type, 빠진 ledColor, 알 수 없는 키·수정키 이름, keyId 중복, 장치 id 중복 등 항목 단위 오류는 그 항목만 `rejected*`에 원본 그대로 보관(저장 때 되살려 사용자 내용을 지우지 않음)하고 LED·동작에서 제외, issues(로그 + 메뉴 "경고:")로 알린다. 모르는 필드(root·장치·키·바인딩 수준)는 extra로 보존.
+  - 원자적 저장: 같은 폴더의 임시 파일(`.config.json.tmp-<UUID>`)에 다 쓴 뒤 replaceItemAt로 교체. 실패하면 임시 파일을 지우고 원본 유지.
+  - 손상 파일(JSON 파싱 실패·최상위가 객체 아님): `config.json.broken-<yyyyMMdd-HHmmss>`로 이동(백업) 후 기본값으로 시작, issues로 알림. 지원하지 않는 schemaVersion(없음·정수 아님·1이 아님)도 같은 방식(`.unsupported-<날짜>`): 더 새 버전이 쓴 파일일 수 있어 덮어쓰면 내용을 잃고, 이 버전이 해석할 수도 없기 때문. 읽기 자체가 실패하거나 백업을 못 하면 기본값으로 동작하되 저장을 막는다(canSave=false, 원본 보호).
+  - 저장 시점(Q4): 장치 임시 선택(pickDefaultDeviceIfNeeded)과 일시 정지 상태 변경뿐.
+  - 단위 테스트 BindingStoreTests: 6.1 예시 왕복, 기본값, P3 형식 읽기, 동작 3종+null+생략, 잘못된 바인딩 제외·보존, 알 수 없는 키·수정키, 손상 백업, schemaVersion 2 백업, 임시 파일 경로·잔여물 없음, 쓰기 실패 시 원본 유지.
+- Clasp/Domain/ActionSpec.swift: 동작 모델(keystroke / keySequence(steps: KeyStep{combo, delayMs?}) / menu(path)), JSON 읽기·쓰기(사용자 결정 형식), 요약 문자열.
+  - 기본 지연: delayMs 없으면 첫 단계 0ms, 이후 단계 200ms (`ActionSpec.defaultStepDelayMs`). 근거: 측정값이 없어 사용자 결정 예시(200)에 맞춘 개발 중 값 [미확인: 실제 앱에서 모자라면 delayMs로 늘린다]. delayMs 범위 0~10000 밖은 오류.
+  - 수정키 이름은 cmd/option/shift/control(P1b KeyModifier, 별칭 command/opt/alt/ctrl도 읽음, 저장은 정식 이름·원래 순서 유지). 키 이름은 KeyCodeTable(영문자·숫자)에 있어야 한다. 없으면 로드 시 그 바인딩 제외.
+- Clasp/Domain/ActionExecutor.swift (P1bActionExecutor 대체, P1bAction·P1bTestConfig·P1bTestModel·P1bTestMenu 삭제), AXMenuNavigator.swift 분리. keystroke / keySequence / menu. 결과: 성공 / 건너뜀(보내려는 순간 앞에 없음) / 실패(이유). 대상 PID와 `stillFrontmost` 확인 클로저를 인자로 받는다. 활성화 코드 없음. 손쉬운 사용 권한이 없으면 아무것도 보내지 않고 실패(7장).
+  - keySequence 중 대상 앱이 최전면에서 벗어나면: 각 단계 앞(지연 뒤)에서 확인하고, 벗어났으면 그 단계부터 남은 단계를 보내지 않고 중단해 `.leftForeground` 실패로 돌려준다(이미 보낸 단계는 되돌릴 수 없고, 다른 앱에 나머지 키가 가는 것이 더 위험). 첫 단계 앞에서 벗어났으면 아무것도 보내지 않은 것이므로 실패가 아니라 "앱이 앞에 없음". keystroke·menu도 보내기 직전에 같은 확인을 한다(Coordinator 판정과 실행 사이 대기열 시간 때문).
+- Clasp/Domain/PressDecision.swift (순수): FrontmostApp, PressDecision.decide(binding, runningBundleIds, frontmost), PressOutcome 6종, KeyPressResult(keyID, keyName, appName, actionSummary, ledColor, outcome). ledColor는 요청 목록(키 ID·키 이름·앱 이름·동작 요약·결과)에 더한 값(D13 테두리 색용). PressDecisionTests로 6종과 값 조립, 단계 지연 기본값 검증.
+- Clasp/Coordinator/Coordinator.swift (KeyEventSink 삭제, AppMonitor·LEDSynchronizer 소유, 설정·일시 정지 소유). 판정 순서: 일시 정지(로그만) → 설정 창 열림(settingsWindowOpen, 지금 항상 false, P7a 연결 자리) → 키 누른 시점의 NSWorkspace.frontmostApplication(bundleId, PID) → PressDecision(바인딩 없음 → 동작 미지정 → 앱 실행 안 됨 → 앱이 앞에 없음 → 실행). 실행은 앞에 있는 인스턴스의 PID로. 실행은 누른 순서대로 하나씩(Task 체인, keySequence 지연 중 다른 키가 섞이지 않게; 대기 중 일시 정지되면 보내지 않음). 결과는 `onPressResult` 콜백으로 내보내고 action 로그에 남긴다.
+- Clasp/Coordinator/FailureNotifier.swift: 실행 실패 알림(UserNotifications). 해석: 실패 1건마다 알림 1개(재시도·반복 없음), 같은 키가 연속 실패하면 알림 식별자(`clasp.failure.key<ID>`)가 같아 알림 센터에서 앞의 것을 교체(쌓이지 않음). 권한: 첫 실패 때 요청(시작 때 묻지 않음, `.alert`), 거부·요청 실패면 알림 없이 action 로그에 경고. "앱이 앞에 없음" 등 실패 아닌 결과는 알리지 않는다(7장). P6b 전까지 ui.pressHud와 관계없이 항상 이 경로(코드 주석에 근거, P6b에서 `!pressHud` 조건으로).
+- 일시 정지(Q3, 8.1): 메뉴바 "일시 정지 / 다시 시작"(아이콘도 pause.circle로). 일시 정지 중: EventSuppressor 그대로(입력 차단 유지), LED 24키 끔(바뀐 키만, Save 없음), 동작 없음(결과는 로그만, onPressResult 호출 없음). 다시 시작: LEDSynchronizer가 ledState와 관계없이 24키를 강제로 전부 다시 씀(드라이버 변경 없이 pendingForce로 구현). 정지 중 장치 재연결(attach)·앱 실행·종료 알림은 목표가 "24키 끔"이라 LED를 켜지 않는다(앱 알림은 요청 자체를 무시). pause.paused 저장, 재실행 시 keepOnRelaunch가 true면 이어서 정지로 시작(시작 시 LED 끔), false면 동작 상태. 종료 시 24키 끔은 그대로.
+- LEDSynchronizer: 바인딩을 외부에서 받음(updateBindings), paused 지원. 쓰는 도중 정지·해제되면 그 pass를 멈추고 다음 pass가 처리.
+- KeypadInputModel: 설정·LED·키 처리를 Coordinator에 위임(ConfigFile/ConfigStore/ledSync/appMonitor/keyEventSink 제거). 메뉴 "경고:" 줄은 coordinator.configIssues.
+- P1b 시험 메뉴: **개발 빌드(#if DEBUG)에서만 보이는 "개발 (DEBUG)" 메뉴로 줄이고 "메뉴 구조 덤프"만 남겼다**(Clasp/UI/DevMenu.swift). 시험 항목 실행·p1b-test.json 코드는 제거(정식 경로는 config.json + Coordinator). 덤프를 남긴 근거: 사용자 확인 1에서 menu 동작에 적을 실제 메뉴 이름(한국어)을 확인하는 데 쓸모가 있다. 제안 ①(P7b)이 생기면 제거. 주의: xcodebuild 기본 구성은 project의 default-configuration인 Release라 CLAUDE.md 명령으로 빌드한 앱에는 이 메뉴가 없다 — Xcode Run(Debug) 또는 `-configuration Debug`로 빌드해야 보인다. 사용자가 이미 아는 이름(`파일 › 사전 설정으로 내보내기 › for_Instagram`, P1b 게이트 기록)만 쓸 거면 필요 없다. ~/Library/Application Support/Clasp/p1b-test.json은 남아 있지만 더 이상 읽지 않는다.
+- EventSuppressor 읽기 결과(코드 변경 없음, ClaspDevice/EventSuppressor.swift TapContext.handle):
+  - tapDisabledByTimeout/ByUserInput: 콜백에서 context에 보관한 같은 CFMachPort로 CGEvent.tapEnable(enable: true)를 부르고(Mutex로 읽음), 경고 로그를 남긴다. 맞다.
+  - 포트는 start()에서 tapEnable 직후 setPort로 넣고 stop()에서 nil로 비운다. 콜백은 메인 런루프에서만 불리므로(start/stop도 메인) 설치 도중 끼어들 수 없다. 포트가 nil이면(= stop 이후, 이때는 소스가 제거·포트가 invalidate되어 콜백이 오지 않음) tapEnable을 건너뛰지만 로그 문구는 "다시 켬"으로 남는다: 실제로는 닿지 않는 경로이고 경미(문구만 부정확).
+  - 비활성 이벤트는 `Unmanaged.passUnretained(event)`로 돌려준다(통과). 비활성 알림 이벤트의 반환값은 무시되므로 문제 없다. 그 외 모르는 type도 통과.
+  - 재활성화 뒤 비활성 시간 동안 놓친 키 이벤트는 차단되지 않는다(타임아웃 방지 대책은 콜백이 가벼운 것뿐: Mutex 조회와 dlsym 포인터 호출, 로그). 문제로 보이는 것은 없음.
 
 ### 설계와 달라진 점
+- 이름: `Binding` → `KeyBinding`(SwiftUI 충돌). 설계 6.1 필드 이름은 JSON에서 그대로.
+- `led.offColor`는 모델·저장에만 있고 LED 쓰기에는 아직 쓰지 않는다(소등은 D5대로 000000 고정). 설정 화면(P7)에서 값을 바꿀 수 있게 되면 연결.
+- 일시 정지 해제 시 "ledState 무효화"는 드라이버를 건드리지 않고 동기화 쪽의 24키 강제 쓰기로 구현(결과 동일, ClaspDevice 변경 없음).
+- 7장 "동작 실행 실패 ... 키 누름 표시, 꺼 두었으면 알림 1회": P6b 전이라 표시가 없어 항상 알림 경로 사용(지시대로).
+- 결과 종류에 쓰이지 않는 실행 직전 재확인(건너뜀) 추가: 판정 시점과 실제 전송 사이에 앞 앱이 바뀌면 보내지 않는다(D2).
 
 ### 사용자 확인 필요 항목
+1. config.json에 바인딩을 직접 적어 동작 확인. 앱을 끈 뒤 `~/Library/Application Support/Clasp/config.json`의 `devices[0]`에 `keys`와 `bindings`를 넣는다(현재 파일은 시작 전과 같은 원본이고 바인딩이 없어 LED가 모두 꺼진다). 예(Key 0~3은 사전조사·P1b 기록의 동작. Key ID, 색은 임의):
+```json
+"keys": [
+  { "keyId": 0, "name": "Logic 바운스" },
+  { "keyId": 1, "name": "Lightroom Instagram" }
+],
+"bindings": [
+  {
+    "keyId": 0,
+    "app": { "bundleId": "com.apple.logic10", "name": "Logic Pro" },
+    "action": { "type": "keystroke", "key": "b", "modifiers": ["cmd"] },
+    "ledColor": "00E5FF"
+  },
+  {
+    "keyId": 1,
+    "app": { "bundleId": "com.adobe.LightroomClassicCC7", "name": "Lightroom Classic" },
+    "action": { "type": "menu", "path": ["파일", "사전 설정으로 내보내기", "for_Instagram"] },
+    "ledColor": "FF9A00"
+  },
+  {
+    "keyId": 2,
+    "app": { "bundleId": "com.apple.logic10", "name": "Logic Pro" },
+    "action": { "type": "keySequence", "steps": [
+      { "key": "a", "modifiers": ["cmd"] },
+      { "key": "e", "modifiers": ["option", "cmd"], "delayMs": 200 }
+    ] },
+    "ledColor": "00E5FF"
+  },
+  {
+    "keyId": 3,
+    "app": { "bundleId": "com.adobe.LightroomClassicCC7", "name": "Lightroom Classic" },
+    "action": null,
+    "ledColor": "FF9A00"
+  }
+]
+```
+   (Logic ⌘B는 P1b 사전조사 동작, ⌥⌘E는 사전조사의 단계 예. ⌘A는 Logic 안 포커스 위치에 따라 달라질 수 있어 개발 중 실제로 확인 필요(D2). Lightroom 메뉴 이름은 P1b 게이트 기록(한국어)대로. 키 3은 동작 미지정이라 LED가 꺼져 있어야 한다.)
+2. 확인할 것: 대상 앱을 앞에 두고 키 → 동작 실행(⌘B 바운스 창 등은 확인 후 취소). 앱이 뒤에 있을 때 키 → 아무 일 없음(로그 "앱이 앞에 없음"). 앱이 꺼져 있을 때 → LED 꺼짐·반응 없음. 메뉴 경로를 일부러 틀리게 적었을 때 → 알림 센터에 "Clasp: … 동작 실패"(첫 실패 때 알림 권한 요청이 뜸). 메뉴바 "일시 정지" → LED 모두 꺼지고 키 눌러도 동작 없음·원래 문자 입력 차단 유지, "다시 시작" → LED 복구. 일시 정지한 채 Clasp 종료·재실행 → 정지 상태로 시작(LED 꺼짐).
+3. 이 단계에서 실제 키패드 키를 눌러 동작을 실행해 보지는 않았다(아래 검증 참고). 첫 실행 결과가 설계와 다르면 알려 달라.
 
 ### 다음 단계로 넘길 것
+- onPressResult(KeyPressResult)에 P6b 키 누름 표시를 연결하고 알림 경로를 `!config.ui.pressHud` 조건으로 좁힌다. 키 누름 표시가 쓸 6×4 위치는 KeyLayout.position(ofKeyID:).
+- settingsWindowOpen은 P7a, 바인딩 변경 시 LED 갱신은 ledSync.updateBindings(저장 시, Q4).
+- 동작 실행의 최전면 판단은 키 누른 시점 NSWorkspace.frontmostApplication이며 AppMonitor.frontmostBundleId는 여전히 값만 보관.
+- DevMenu(DEBUG)는 P7b에서 제거.
 
 ### 검증 결과
+- 빌드·테스트(CLAUDE.md 명령) 성공, Swift 6 경고 없음. 단위 테스트 118개 통과(신규 BindingStoreTests, PressDecisionTests).
+- 실행 확인(2026-11-26, Debug 빌드, 시작 전 config.json 백업 후): 기존 config.json(P3 형식)을 읽어 "장치 1개, 바인딩 0개", 바인딩이 없으니 연결 때 24키 모두 000000. 메뉴바에서 "일시 정지"(osascript로 클릭) → "일시 정지" 로그, "동기화 전체(일시 정지: 끔)", config.json의 pause.paused=true 저장. Clasp 종료 후 재실행 → "일시 정지 이어서 시작", 시작 LED 24키 끔. 시험용 임시 바인딩(Finder, Key 0 시안)을 넣은 상태에서 "다시 시작" → "동기화 전체(강제 24키): 0=00E5FF", "일시 정지" → "바뀐 키 1개 0=000000". 잘못된 동작 type(applescript) 바인딩은 "알 수 없는 동작 종류"로 제외되고 나머지는 정상 로드. 종료 시 24키 끄기 실패 0개로 정상 종료. 실제 키 누름·동작 실행·알림 표시는 확인하지 못함(사람이 키를 눌러야 함).
+- 확인 뒤 config.json을 시작 전 백업 그대로 복원(pause.paused 키 없음 = false, 바인딩 없음). Clasp는 종료함.

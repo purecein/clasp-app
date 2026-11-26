@@ -79,11 +79,9 @@ struct LEDPolicyTests {
         #expect(LEDPolicy.keys(boundTo: ["zzz"], bindings: bindings).isEmpty)
     }
 
-    @Test func temporaryBindingsLayout() {
-        let t = LEDPolicy.target(bindings: TemporaryBindings.all, running: [TemporaryBindings.lightroom, TemporaryBindings.logic], keyCount: 24)
-        for k in 0...3 { #expect(t[k] != .off) }
-        for k in 4...7 { #expect(t[k] == .off) }
-        for k in 8...11 { #expect(t[k] != .off) }
-        for k in 12..<24 { #expect(t[k] == .off) }
+    @Test func noBindingsMeansAllOff() {
+        let t = LEDPolicy.target(bindings: [], running: ["a", "b"], keyCount: 24)
+        #expect(t.count == 24)
+        #expect(t.values.allSatisfy { $0 == .off })
     }
 }

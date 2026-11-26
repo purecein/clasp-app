@@ -11,7 +11,10 @@ import SwiftUI
 struct MenuBarContent: View {
     let accessibility: AccessibilityPermission
     let keypad: KeypadInputModel
-    let p1b: P1bTestModel
+    let coordinator: Coordinator
+#if DEBUG
+    let dev: DevMenuModel
+#endif
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -45,7 +48,16 @@ struct MenuBarContent: View {
 
         Divider()
 
-        P1bTestMenu(model: p1b)
+        Button(coordinator.paused ? "다시 시작" : "일시 정지") {
+            coordinator.setPaused(!coordinator.paused)
+        }
+        .help("일시 정지 중에는 키를 눌러도 동작하지 않고 LED가 꺼집니다(입력 차단은 유지)")
+
+#if DEBUG
+        Divider()
+
+        DevMenu(model: dev)
+#endif
 
         Divider()
 
