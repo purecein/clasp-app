@@ -3,10 +3,22 @@
 //  Clasp
 //
 
+import AppKit
 import SwiftUI
+
+/// 종료 시 24키 LED를 끄기 위해(D6) 종료를 잠시 미룬다. willTerminate 뒤에는 비동기 쓰기가 끝나기 전에 프로세스가 끝난다.
+@MainActor
+final class ClaspAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model = KeypadInputModel.current else { return .terminateNow }
+        let wait = model.beginTermination { sender.reply(toApplicationShouldTerminate: true) }
+        return wait ? .terminateLater : .terminateNow
+    }
+}
 
 @main
 struct ClaspApp: App {
+    @NSApplicationDelegateAdaptor(ClaspAppDelegate.self) private var appDelegate
     @State private var accessibility = AccessibilityPermission()
     @State private var keypad = KeypadInputModel()
     @State private var p1b = P1bTestModel()

@@ -48,6 +48,7 @@ final class KeypadInputModel {
     private(set) var configError: String?
     private(set) var deviceInfoLines: [String] = []
     private(set) var deviceSummary = "선택된 장치 없음"
+    private(set) var ledSummary = ""
     private(set) var ledTestResult = "아직 실행 안 함"
 
     /// LED 시험 입력(메뉴 Picker)
@@ -62,14 +63,28 @@ final class KeypadInputModel {
     @ObservationIgnored private var driver: SayoDevice6x4F?
     /// P4 임시 수신부. P6 Coordinator로 대체한다.
     @ObservationIgnored private let keyEventSink = KeyEventSink()
+    /// P5 임시 LED 동기화. P6 Coordinator로 대체한다.
+    @ObservationIgnored private let appMonitor = AppMonitor()
+    @ObservationIgnored private let ledSync: LEDSynchronizer
+    @ObservationIgnored private var connectCount = 0
+    @ObservationIgnored private var isShutDown = false
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
 
+    /// applicationShouldTerminate에서 종료 처리를 걸기 위한 접근점(P6 Coordinator로 대체).
+    static weak var current: KeypadInputModel?
+    /// 종료 때 24키 끄기를 기다리는 최대 시간. 쓰기 1건은 응답 17~58ms(재시도 시 최대 약 0.6초)라
+    /// 24건은 보통 1.5초 안쪽이다. 장치가 응답하지 않아도 앱이 멈춰 있지 않도록 3초로 자른다.
+    static let terminationLEDTimeout: Duration = .seconds(3)
+
     init() {
+        ledSync = LEDSynchronizer(monitor: appMonitor, bindings: TemporaryBindings.all)
         transport = HIDTransport()
         catalog = DeviceCatalog(transport: transport)
         suppressor = EventSuppressor(store: catalog.idStore)
 
+        Self.current = self
+        ledSync.onChange = { [weak self] in self?.refresh() }
         loadConfig()
         catalog.onChange = { [weak self] in self?.catalogDidChange() }
         transport.start()
@@ -245,10 +260,11 @@ final class KeypadInputModel {
         let vendor = catalog.selected?.vendorInterface
         if let driver, driver.interfaceHandle != vendor?.handle {
             Logger.device.info("선택 장치 인터페이스가 바뀌거나 해제됨: 드라이버 연결 종료")
+            ledSync.detach()  // 장치 해제: 쓰지 않음. ledState 무효화는 disconnect가 한다(6.4)
             driver.disconnect()
             self.driver = nil
         }
-        guard driver == nil, let vendor, let interface = catalog.interface(handle: vendor.handle),
+        guard driver == nil, !isShutDown, let vendor, let interface = catalog.interface(handle: vendor.handle),
               config.activeDevice?.driver == SayoDevice6x4F.driverID
         else { return }
         let driver = SayoDevice6x4F(transport: transport, interface: interface)
@@ -258,6 +274,11 @@ final class KeypadInputModel {
         Task {
             await driver.connect()
             refresh()
+            // 연결(재연결 포함): connect가 ledState를 비우고 장치에서 읽은 값으로 채운다(6.4/6.5). 그 뒤 전체 동기화.
+            if driver.state == .ready, self.driver === driver, !isShutDown {
+                connectCount += 1
+                ledSync.attach(driver, reason: connectCount == 1 ? "Clasp 시작 후 첫 연결" : "장치 연결(재연결)")
+            }
             if driver.state == .ready, ProcessInfo.processInfo.arguments.contains("-ClaspCaptureP3") {
                 await captureSequence(driver, withLEDWrite: true)
             }
@@ -292,6 +313,7 @@ final class KeypadInputModel {
         duplicateCount = catalog.resolution.matchCount
         connectionState = driver?.state ?? .disconnected
         writeWarning = driver?.writeWarning
+        ledSummary = ledSync.targetStatus + " / 마지막 동기화: " + ledSync.lastResult
 
         if let selected = catalog.selected {
             deviceSummary = "선택 장치: " + (selected.identity.product ?? "(제품명 없음)")
@@ -321,7 +343,34 @@ final class KeypadInputModel {
         }
     }
 
+    /// applicationShouldTerminate에서 호출한다. 24키 끄기가 필요하면 true를 돌려주고(.terminateLater),
+    /// 끄기가 끝나거나 제한 시간이 지나면 shutdown 후 completion을 한 번만 부른다. 장치가 준비되지 않았으면 false(바로 종료).
+    func beginTermination(completion: @escaping @MainActor () -> Void) -> Bool {
+        guard let driver, driver.state == .ready else { return false }
+        var finished = false
+        let finish: @MainActor () -> Void = { [weak self] in
+            guard !finished else { return }
+            finished = true
+            self?.shutdown()
+            completion()
+        }
+        Task { [ledSync] in
+            await ledSync.turnOffForTermination()
+            finish()
+        }
+        Task {
+            try? await Task.sleep(for: Self.terminationLEDTimeout)
+            if !finished { Logger.led.warning("종료: 끄기 제한 시간 초과, 그대로 종료") }
+            finish()
+        }
+        return true
+    }
+
     private func shutdown() {
+        guard !isShutDown else { return }
+        isShutDown = true
+        appMonitor.stop()
+        ledSync.detach()
         suppressor.stop()
         driver?.disconnect()
         driver = nil

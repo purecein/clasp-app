@@ -362,11 +362,25 @@ e6bd17f
 834bae9
 
 ### 한 일
+- Clasp/Domain/AppMonitor.swift: 시작 시 runningApplications로 pid→bundleId 표와 runningBundleIds 초기화, didLaunch/didTerminate로 유지, didActivate는 frontmostBundleId에 값만 보관. 같은 bundleId 다중 인스턴스는 pid별로 추적해 하나가 종료돼도 남아 있으면 실행 중 유지. 실행 여부가 바뀐 bundleId만 onRunningChanged로 알림. 스레드: NSWorkspace 알림은 메인 스레드에서 오고, `queue: .main` + MainActor.assumeIsolated로 처리(기존 종료 알림과 같은 방식, 락 없음). stop()/deinit에서 관찰 해제.
+- Clasp/Domain/LEDPolicy.swift(순수): target(6.3), changedKeys(ledState에 없는 키는 바뀜, among으로 키 제한), keys(boundTo:). ClaspTests/LEDPolicyTests.swift 11개(동작 미지정 → 끔, 바뀐 키만, 무효화 후 24키 전부, 앱 키만 등).
+- Clasp/Domain/TemporaryBindings.swift: Lightroom(com.adobe.LightroomClassicCC7) Key 0~3 동작 있음, Key 4~7 동작 없음(꺼짐), Logic(com.apple.logic10) Key 8~11. 색: Lightroom 앰버 FF9A00, Logic 시안 00E5FF(D10 "잘 보이는 색", 계열이 멀어 구분됨). P6a에서 설정 파일로 대체 주석.
+- Clasp/Coordinator/LEDSynchronizer.swift(임시, P6 Coordinator로 대체): 요청을 대기 범위(전체/앱 집합)에 합치고 쓰기 루프 하나만 돈다. pass마다 그 시점의 runningBundleIds로 목표 계산 → driver.ledState와 비교 → 바뀐 키만 setLED(직렬 큐). 쓰는 중 들어온 요청은 다음 pass로 처리되어 오래된 목표가 나중 것을 덮지 않음. 실패한 키는 ledState가 비워져 다음 동기화에서 재시도. 로그(led): 요청 이유, 바뀐 키 수와 키별 색, 결과, 실패.
+- KeypadInputModel: 연결(재연결 포함) connect 완료 뒤 전체 동기화, 장치 해제 시 detach(쓰지 않음, 무효화는 disconnect), 메뉴 진단에 대상 앱 실행 여부와 마지막 동기화 결과 한 줄.
+- 종료: ClaspApp에 @NSApplicationDelegateAdaptor(ClaspAppDelegate). applicationShouldTerminate에서 장치가 ready면 .terminateLater, 쓰기 루프를 멈추고 기다린 뒤 켜져 있는(상태 모르는 포함) 키만 끄고(Save 없음) shutdown → reply(true). 제한 시간 3초(쓰기 1건 17~58ms, 재시도 시 최대 약 0.6초, 24건은 보통 1.5초 안쪽; 장치 무응답이어도 앱이 멈추지 않게). 장치 미연결/미준비면 바로 종료. shutdown은 중복 호출 안전(willTerminate와 겹침).
 
 ### 설계와 달라진 점
+- 연결 시 "ledState 무효화 → 준비 → 전체 동기화": connect()가 ledState를 비우고(무효화) 장치에서 읽은 값으로 채운다. 이 읽은 값은 장치의 실제 값이므로 그대로 비교 기준으로 쓰고 바뀐 키만 쓴다(6.3 "목표 ≠ ledState인 키만"). 읽기에 실패한 키는 값이 없어 바뀜으로 쓴다. 24키를 무조건 쓰는 방식은 아니지만 결과(24키가 목표와 일치)는 같다. 실제 실행에서는 장치의 기본 색이 000000이 아니어서 24키 모두 바뀜으로 쓰였다. 6.4 문구와 어긋난다고 판단되면 알려 주면 무조건 24키 쓰기로 바꾼다.
+- 종료 시 24키 끔은 이미 꺼진 것으로 아는 키를 건너뛴다(같은 비교 규칙). 켜진 키 4개만 썼다.
 
 ### 사용자 확인 필요 항목
+- 장치 LED가 실제로 앰버/시안으로 켜지고 앱 종료·Clasp 종료 때 꺼지는지 육안 확인(로그로는 쓰기 성공만 확인).
+- 색 FF9A00/FFD…은 초안이며 라벨 부착 후 확정.
+- 장치 분리·재연결 시 전체 동기화는 이번에 실행해 보지 않음(코드 경로만).
 
 ### 다음 단계로 넘길 것
+- LEDSynchronizer, TemporaryBindings, KeypadInputModel.current/beginTermination은 P6 Coordinator·P6a 설정 파일로 대체. 일시 정지(Q3)·미리보기(제안 ③)·바인딩 변경 시 갱신은 미구현.
+- frontmostBundleId는 값만 보관.
 
 ### 검증 결과
+- 구현 직후 빌드·테스트 성공(경고 없음). 실행 확인(2026-11-26): 시작 시 "전체 24키 바뀜 성공", Logic 실행 → Key 8~11 00E5FF 쓰기, 종료 → 000000, Lightroom 실행 → Key 0~3 FF9A00(4~7 변화 없음), Clasp 종료(osascript quit) 시 "종료: 24키 끔, 쓸 키 4개 → 실패 0개 → 탭 중지 → 채널 닫음 → 트랜스포트 중지" 로그가 끝까지 남음. 확인 후 Lightroom·Logic·Clasp 종료함.

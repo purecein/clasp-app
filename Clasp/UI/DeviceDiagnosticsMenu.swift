@@ -23,6 +23,8 @@ struct DeviceDiagnosticsMenu: View {
             Text("경고: \(error)")
         }
 
+        Text("LED: " + model.ledSummary)
+
         Menu("장치 정보") {
             if model.deviceInfoLines.isEmpty {
                 Text("후보 장치 없음")
