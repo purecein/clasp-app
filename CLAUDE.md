@@ -20,7 +20,7 @@ macOS 메뉴바 앱. SayoDevice 6x4F(24키 USB 키패드)의 키를 앱별 동�
 - 장치 쓰기: 읽기 → 바이트 패치 → 체크섬 재계산 → 쓰기 → 에코 확인(설계 6.6), 쓰기는 직렬 큐 하나로. 런타임 LED 쓰기는 Save하지 않는다(D4)
 - 프레임 인덱스는 reportID를 제외한 63바이트의 [0]부터 센다(사전 확인 문서와 같은 기준)
 - 동작은 대상 앱이 최전면일 때만 그 PID로 보낸다. 앞에 없으면 실행하지 않는다. 대상 앱을 앞으로 가져오는 코드는 설정 창 실행해 보기(②)에만 둔다(D2)
-- 테스트 데이터는 사전 확인 문서·hidprobe2.swift에 기록된 바이트만 쓴다. 지어내지 않는다
+- 테스트 데이터는 사전 확인 문서, hidprobe2.swift, docs/reference/captures/의 실제 장치 캡처에 기록된 바이트만 쓴다. 지어내지 않는다
 - 로그: OSLog subsystem "Clasp", category device / input / action / led / ui
 
 ## 작업 방식 (단계 진행)
