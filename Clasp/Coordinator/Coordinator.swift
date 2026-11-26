@@ -160,11 +160,7 @@ final class Coordinator {
             let result = await self.executor.execute(action, pid: pid, bundleId: binding.app.bundleId) {
                 await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
             }
-            let outcome: PressOutcome = switch result {
-            case .success: .executed
-            case .skippedNotFrontmost: .appNotFrontmost
-            case .failure(let f): .failed(reason: f.summary)
-            }
+            let outcome = PressDecision.outcome(for: result)
             self.emit(PressDecision.result(keyID: keyID, device: device, binding: binding, outcome: outcome))
         }
     }

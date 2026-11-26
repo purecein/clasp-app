@@ -70,4 +70,11 @@ struct PressDecisionTests {
         #expect(ActionSpec.delayMs(for: step, at: 1) == ActionSpec.defaultStepDelayMs)
         #expect(ActionSpec.delayMs(for: KeyStep(combo: step.combo, delayMs: 50), at: 0) == 50)
     }
+
+    @Test func actionResultMapsToOutcome() {
+        #expect(PressDecision.outcome(for: .success) == .executed)
+        #expect(PressDecision.outcome(for: .skippedNotFrontmost) == .appNotFrontmost)
+        let f = ActionFailure(kind: .menuNotFound, message: "x", location: nil)
+        #expect(PressDecision.outcome(for: .failure(f)) == .failed(reason: f.summary))
+    }
 }

@@ -70,11 +70,11 @@ final class LEDSynchronizer {
         if driver != nil { requestAll(reason: "바인딩 변경") }
     }
 
-    /// 일시 정지·해제(Q3, 6.4). 정지: 24키 끔(바뀐 키만). 해제: 전체 동기화(24키 강제).
+    /// 일시 정지·해제(Q3, 6.4). 정지: 24키 모두 끔(강제). 해제: 전체 동기화(24키 강제).
     func setPaused(_ value: Bool) {
         guard paused != value else { return }
         paused = value
-        requestAll(reason: value ? "일시 정지" : "일시 정지 해제", force: !value)
+        requestAll(reason: value ? "일시 정지" : "일시 정지 해제", force: true)  // 6.4: 정지·해제 모두 ledState와 관계없이 24키
     }
 
     func requestAll(reason: String, force: Bool = false) {

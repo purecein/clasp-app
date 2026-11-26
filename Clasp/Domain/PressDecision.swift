@@ -76,6 +76,15 @@ nonisolated enum PressDecision: Sendable, Equatable {
         }
     }
 
+    /// ActionExecutor 결과 → 키 누름 결과 종류(순수).
+    static func outcome(for result: ActionResult) -> PressOutcome {
+        switch result {
+        case .success: .executed
+        case .skippedNotFrontmost: .appNotFrontmost
+        case .failure(let f): .failed(reason: f.summary)
+        }
+    }
+
     /// 결과 값 조립(순수).
     static func result(keyID: Int, device: DeviceConfig?, binding: KeyBinding?, outcome: PressOutcome) -> KeyPressResult {
         KeyPressResult(
