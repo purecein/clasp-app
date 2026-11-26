@@ -114,13 +114,12 @@ final class LEDSynchronizer {
         }
     }
 
-    /// 종료 시 24키 끔(D6, Save 없음). 쓰기 루프를 멈추고 끝나길 기다린 뒤, 켜져 있는(또는 상태를 모르는) 키만 끈다.
+    /// 종료 시 24키 끔(D6, Save 없음). 쓰기 루프를 멈추고 끝나길 기다린 뒤, 24키 모두에 000000을 쓴다.
     func turnOffForTermination() async {
         terminating = true
         await loopTask?.value
         guard let driver, driver.state == .ready else { return }
-        let target = [Int: RGB](uniqueKeysWithValues: (0..<keyCount).map { ($0, RGB.off) })
-        let keys = LEDPolicy.changedKeys(target: target, current: driver.ledState)
+        let keys = Array(0..<keyCount)  // D6: ledState와 관계없이 24키 모두 쓴다
         Logger.led.info("종료: 24키 끔, 쓸 키 \(keys.count, privacy: .public)개")
         var failed = 0
         for key in keys {

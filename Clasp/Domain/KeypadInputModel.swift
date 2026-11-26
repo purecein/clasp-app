@@ -190,7 +190,7 @@ final class KeypadInputModel {
         Logger.device.info("응답 캡처 시작 keyID=\(key, privacy: .public)")
         driver.traceFrames = true
         await driver.dumpResponses(keyID: key)
-        if withLEDWrite, let original = driver.ledState[key] {
+        if withLEDWrite, let original = driver.storedLEDColor(keyID: key) {
             let test = LEDTestColor.all[0].color
             do {
                 try await driver.setLED(keyID: key, color: test)
@@ -274,7 +274,7 @@ final class KeypadInputModel {
         Task {
             await driver.connect()
             refresh()
-            // 연결(재연결 포함): connect가 ledState를 비우고 장치에서 읽은 값으로 채운다(6.4/6.5). 그 뒤 전체 동기화.
+            // 연결(재연결 포함): ledState는 비어 있고(읽은 프레임은 쓰기 바탕으로만 보관, 6.5) 전체 동기화에서 24키를 모두 쓴다(6.4).
             if driver.state == .ready, self.driver === driver, !isShutDown {
                 connectCount += 1
                 ledSync.attach(driver, reason: connectCount == 1 ? "Clasp 시작 후 첫 연결" : "장치 연결(재연결)")

@@ -215,7 +215,7 @@
 - **기본 필터와 식별 정보**: 키보드 인터페이스 + usage page 0xFF00 이상 인터페이스를 함께 가진 장치만 후보(`isDefaultCandidate`). 식별 정보는 VID, PID, 제조사, 제품명, 시리얼(미보고면 nil). 대조(D11): 저장된 match에 시리얼이 있으면 VID+PID+시리얼, 없으면 VID+PID+제품명. 일치 장치가 2대 이상이면 먼저 인식된(`sequence`가 작은) 1대를 쓰고 `matchCount>1` 경고(device 로그, 메뉴).
 - **시리얼 보고 여부(설계 9장 미확인 항목): 보고한다.** IOHIDDevice SerialNumber 속성이 `0379D03475183D41520000000000`(IOUSBHostDevice의 USB Serial Number와 같은 값). 두 인터페이스 모두 같은 값. 그래서 임시 선택 장치의 match에 시리얼이 들어간다.
 - **설정 파일**(`Clasp/Domain/ConfigStore.swift`): 설계 6.1 경로 그대로 `~/Library/Application Support/Clasp/config.json`. `activeDeviceId`, `devices[].id/driver/match`(vendorId, productId, manufacturer, product, serial 또는 null)만 읽고 쓴다. 나중에 추가될 필드(keys, bindings, led, ui, pause 등)는 **지우지 않는다**: 파일 전체를 JSON 트리(`JSONValue`)로 읽어 보관하고 P3가 아는 필드만 바꿔 다시 쓴다(같은 id의 기존 장치 항목은 driver/match만 덮어씀). 파일이 깨져 있으면 덮어쓰지 않고 오류를 메뉴에 표시한다. 선택된 장치가 없으면 VID/PID가 0x8089/0x0008인 장치를 `dev-1`로 저장한다(`pickDefaultDeviceIfNeeded`, "P7c에서 장치 선택 화면으로 대체" 주석). 이번 실행 결과 파일: activeDeviceId `dev-1`, driver `sayodevice-6x4f`, match {vendorId 32905, productId 8, manufacturer SayoDevice, product SayoDevice 6x4F, serial 0379D03475183D41520000000000}, schemaVersion 1. 키는 정렬해 pretty-print.
-- **KeypadDevice / SayoDevice6x4F**(`KeypadDevice.swift`, `SayoDevice6x4F/SayoDevice6x4F.swift`): 프로토콜은 keyCount, state, ledState, writeWarning, connect/disconnect/setLED(키 이벤트 스트림은 P4). 드라이버는 연결 시 열기 → 제품명 요청(F11, 선택 장치에만) → 24키 LED 프레임 읽기를 보관해 LED 쓰기의 바탕으로 쓴다. `setLED`: 보관 프레임(없으면 읽기) → `FrameCodec.patchLED` → 쓰기 → 에코 확인, 에코 없으면 1회 재시도, 그래도 없으면 `echoMissing`을 던지고 `writeWarning`을 세워 메뉴에 경고(보관 프레임은 버려 다음에 다시 읽음). Save는 보내지 않는다(D4). ledState는 연결 시 읽은 값으로 채우고 해제 시 비운다. 응답 체크섬 불일치는 `invalidResponse` 오류로 처리하고 원본 바이트를 device 로그에 남긴다. 제품명 응답이 없으면 `.noResponse`로 두고 LED 읽기·쓰기는 하지 않는다(경고를 보고 그래도 쓸지 정하는 화면은 P7c).
+- **KeypadDevice / SayoDevice6x4F**(`KeypadDevice.swift`, `SayoDevice6x4F/SayoDevice6x4F.swift`): 프로토콜은 keyCount, state, ledState, writeWarning, connect/disconnect/setLED(키 이벤트 스트림은 P4). 드라이버는 연결 시 열기 → 제품명 요청(F11, 선택 장치에만) → 24키 LED 프레임 읽기를 보관해 LED 쓰기의 바탕으로 쓴다. `setLED`: 보관 프레임(없으면 읽기) → `FrameCodec.patchLED` → 쓰기 → 에코 확인, 에코 없으면 1회 재시도, 그래도 없으면 `echoMissing`을 던지고 `writeWarning`을 세워 메뉴에 경고(보관 프레임은 버려 다음에 다시 읽음). Save는 보내지 않는다(D4). ledState는 쓴 값만 담고 연결·해제 시 비운다(P5 수정: 읽은 프레임은 ledFrames에만 보관). 응답 체크섬 불일치는 `invalidResponse` 오류로 처리하고 원본 바이트를 device 로그에 남긴다. 제품명 응답이 없으면 `.noResponse`로 두고 LED 읽기·쓰기는 하지 않는다(경고를 보고 그래도 쓸지 정하는 화면은 P7c).
 - **KeypadFinder 삭제**: DeviceCatalog로 대체. `KeypadIDStore`는 add/remove/setEventServices 대신 `set(_:)`(선택 장치 전체 교체)로 단순화(`SuppressionPolicy` 판정 로직은 그대로, store 테스트 한 건 교체). EventSuppressor는 변경 없음.
 - **이벤트 서비스 ID(D1, F12)**: 선택 장치 인터페이스 아래 IOHIDEventService ID를 EventSuppressor의 store에 넣는다(장치 서비스 ID가 아님). 이번 실행: A 0x100002d70, B 0x100002d72. 연결 때마다 새로 찾고 해제 때 지운다. 핫플러그 때 이벤트 서비스가 늦게 붙는 경우는 `IOServiceAddMatchingNotification`(IOHIDEventService)으로 다시 계산한다(P1 방식을 HIDTransport로 옮김).
 - **잠자기·재연결 판단**: 연결·해제는 매칭·제거 콜백만으로 갱신된다(깨어난 뒤 장치가 다시 매칭되면 같은 경로). 추가로 `NSWorkspace.didWakeNotification`을 받으면 선택 장치의 이벤트 서비스 ID를 한 번 다시 확인하고(`rescanSelected`, 바뀌면 갱신) 로그를 남기는 안전망을 뒀다(폴링 없음). 실제 잠자기·재연결·재시동은 시험하지 못했다(아래 사용자 확인).
@@ -370,12 +370,11 @@ e6bd17f
 - 종료: ClaspApp에 @NSApplicationDelegateAdaptor(ClaspAppDelegate). applicationShouldTerminate에서 장치가 ready면 .terminateLater, 쓰기 루프를 멈추고 기다린 뒤 켜져 있는(상태 모르는 포함) 키만 끄고(Save 없음) shutdown → reply(true). 제한 시간 3초(쓰기 1건 17~58ms, 재시도 시 최대 약 0.6초, 24건은 보통 1.5초 안쪽; 장치 무응답이어도 앱이 멈추지 않게). 장치 미연결/미준비면 바로 종료. shutdown은 중복 호출 안전(willTerminate와 겹침).
 
 ### 설계와 달라진 점
-- 연결 시 "ledState 무효화 → 준비 → 전체 동기화": connect()가 ledState를 비우고(무효화) 장치에서 읽은 값으로 채운다. 이 읽은 값은 장치의 실제 값이므로 그대로 비교 기준으로 쓰고 바뀐 키만 쓴다(6.3 "목표 ≠ ledState인 키만"). 읽기에 실패한 키는 값이 없어 바뀜으로 쓴다. 24키를 무조건 쓰는 방식은 아니지만 결과(24키가 목표와 일치)는 같다. 실제 실행에서는 장치의 기본 색이 000000이 아니어서 24키 모두 바뀜으로 쓰였다. 6.4 문구와 어긋난다고 판단되면 알려 주면 무조건 24키 쓰기로 바꾼다.
-- 종료 시 24키 끔은 이미 꺼진 것으로 아는 키를 건너뛴다(같은 비교 규칙). 켜진 키 4개만 썼다.
+- 사용자 결정(2026-11-26)으로 설계 문구대로 바꿈: 연결마다 ledState를 비운 채(읽은 프레임은 쓰기 바탕으로만 보관) 24키를 모두 쓰고, 종료 때도 24키 모두에 000000을 쓴다.
 
 ### 사용자 확인 필요 항목
 - 장치 LED가 실제로 앰버/시안으로 켜지고 앱 종료·Clasp 종료 때 꺼지는지 육안 확인(로그로는 쓰기 성공만 확인).
-- 색 FF9A00/FFD…은 초안이며 라벨 부착 후 확정.
+- 색 앰버 FF9A00·시안 00E5FF는 초안이며 라벨 부착 후 확정.
 - 장치 분리·재연결 시 전체 동기화는 이번에 실행해 보지 않음(코드 경로만).
 
 ### 다음 단계로 넘길 것
@@ -383,4 +382,7 @@ e6bd17f
 - frontmostBundleId는 값만 보관.
 
 ### 검증 결과
-- 구현 직후 빌드·테스트 성공(경고 없음). 실행 확인(2026-11-26): 시작 시 "전체 24키 바뀜 성공", Logic 실행 → Key 8~11 00E5FF 쓰기, 종료 → 000000, Lightroom 실행 → Key 0~3 FF9A00(4~7 변화 없음), Clasp 종료(osascript quit) 시 "종료: 24키 끔, 쓸 키 4개 → 실패 0개 → 탭 중지 → 채널 닫음 → 트랜스포트 중지" 로그가 끝까지 남음. 확인 후 Lightroom·Logic·Clasp 종료함.
+- 구현 직후 빌드·테스트 성공(경고 없음). 실행 확인(2026-11-26): 시작 시 "전체 24키 바뀜 성공(수정 후 재확인은 아래)", Logic 실행 → Key 8~11 00E5FF 쓰기, 종료 → 000000, Lightroom 실행 → Key 0~3 FF9A00(4~7 변화 없음), Clasp 종료(osascript quit) 시 "종료: 24키 끔, 쓸 키 4개(수정 전) → 실패 0개 → 탭 중지 → 채널 닫음 → 트랜스포트 중지" 로그가 끝까지 남음. 확인 후 Lightroom·Logic·Clasp 종료함.
+
+- 수정 1회(P5-review-1): 연결 시 ledState 미채움·24키 전체 쓰기, 종료 시 24키 모두 끄기로 변경. captureSequence 복원은 storedLEDColor(ledFrames 기준).
+- 수정 후 실행 확인: 연결 시 "바뀐 키 24개 … 성공", 종료 시 "쓸 키 24개 … 실패 0개", Clasp 정상 종료.

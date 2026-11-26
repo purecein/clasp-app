@@ -22,6 +22,7 @@ public final class SayoDevice6x4F: KeypadDevice {
     public private(set) var state: KeypadConnectionState = .disconnected {
         didSet { if oldValue != state { onChange?() } }
     }
+    /// 장치에 마지막으로 쓴 값(6.2). 연결 때 읽은 값은 넣지 않는다(읽은 프레임은 ledFrames에 쓰기 바탕으로만 보관).
     public private(set) var ledState: [Int: RGB] = [:]
     public private(set) var writeWarning: String? {
         didSet { if oldValue != writeWarning { onChange?() } }
@@ -112,7 +113,6 @@ public final class SayoDevice6x4F: KeypadDevice {
                     do {
                         let response = try await readLED(key, io)
                         ledFrames[key] = response
-                        ledState[key] = Self.color(of: response)
                     } catch HIDError.closed {
                         throw HIDError.closed
                     } catch {
@@ -161,6 +161,11 @@ public final class SayoDevice6x4F: KeypadDevice {
     }
 
     // MARK: LED
+
+    /// 연결 때 읽었거나 마지막으로 쓴 프레임의 색(진단·복원용). ledState와 달리 읽은 값도 포함한다.
+    public func storedLEDColor(keyID: Int) -> RGB? {
+        ledFrames[keyID].map(Self.color(of:))
+    }
 
     public func setLED(keyID: Int, color: RGB) async throws {
         guard let channel, state == .ready else { throw KeypadDeviceError.notReady }
