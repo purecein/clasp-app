@@ -602,3 +602,5 @@ fbb6149
 - 일시 정지 중 키 찾기: Coordinator.handleKey 순서를 설정 창 검사 → 일시 정지 검사로 바꿈.
 - 키 하나 편집 Q2: `KeyEdit.appChangeClearsAction`/`replaceApp`(순수, AppChangeTests 4개), SettingsModel.requestApp/pendingApp, KeyEditorView 확인 알림.
 - 종료 시 저장 질문: `SettingsModel.askBeforeLeaving`(창 닫기와 공유), `confirmTermination`, ClaspAppDelegate. 실행 확인: 변경 후 종료 요청 → 시트, 취소 → 계속 실행, 다시 종료 → 저장 안 함 → 종료·config.json 변화 없음. Q2 알림·일시 정지 중 키 찾기는 실제 조작 못 해 사용자 확인 필요.
+- 2026-11-27 P7a-review-1: 수정 필요. 사용자 결정: 일시 정지 중에도 키 찾기는 한다, 키 하나 편집에도 Q2(앱을 바꾸면 확인 후 동작 지움)를 적용한다. Q4 빈틈: 종료(Cmd+Q) 때 저장 질문 없음
+- 2026-11-27 P7a-review-2: 통과(d873e10). 세 가지 모두 반영. 테스트 성공
