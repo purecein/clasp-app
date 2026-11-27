@@ -157,13 +157,14 @@ final class Coordinator {
         if let p = KeyLayout.position(ofKeyID: keyID) {
             Logger.input.info("키 누름 Key ID \(keyID, privacy: .public) (행 \(p.row, privacy: .public) 열 \(p.column, privacy: .public))")
         }
-        guard !paused else {
-            Logger.action.info("일시 정지 중: 키 \(keyID, privacy: .public) 무시")
+        // 키 찾기(Q5)는 설정 편집 기능이라 일시 정지와 관계없이 한다(사용자 결정). 동작 실행·키 누름 표시는 아래에서 막는다(Q3, Q7).
+        guard !settingsWindowOpen else {
+            Logger.action.info("설정 창 열림: 키 \(keyID, privacy: .public)는 키 찾기만\(self.paused ? "(일시 정지 중)" : "")")
+            onKeyFound?(keyID)
             return
         }
-        guard !settingsWindowOpen else {
-            Logger.action.info("설정 창 열림: 키 \(keyID, privacy: .public)는 키 찾기만")
-            onKeyFound?(keyID)
+        guard !paused else {
+            Logger.action.info("일시 정지 중: 키 \(keyID, privacy: .public) 무시")
             return
         }
         let front = NSWorkspace.shared.frontmostApplication.flatMap { app in

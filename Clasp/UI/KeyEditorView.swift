@@ -100,14 +100,20 @@ struct KeyEditorView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+            .alert("대상 앱을 바꾸면 이 키의 동작이 지워집니다", isPresented: Binding(get: { model.pendingApp != nil }, set: { if !$0 { model.cancelPendingApp() } })) {
+                Button("동작 지우고 변경", role: .destructive) { model.confirmPendingApp() }
+                Button("취소", role: .cancel) { model.cancelPendingApp() }
+            } message: {
+                Text("\(model.pendingApp?.name ?? "")(으)로 바꾸면 동작이 미지정이 되고 LED가 꺼집니다. 저장하기 전에는 바뀌지 않습니다.")
+            }
             .popover(isPresented: $pickerOpen, arrowEdge: .bottom) {
                 AppPickerView(catalog: model.catalog) { entry in
-                    model.selectApp(entry)
+                    model.requestApp(entry)
                     pickerOpen = false
                 } chooseOther: {
                     let result = model.catalog.chooseOther()
                     if let entry = result.entry {
-                        model.selectApp(entry)
+                        model.requestApp(entry)
                         pickerOpen = false
                     }
                     pickerProblem = result.problem

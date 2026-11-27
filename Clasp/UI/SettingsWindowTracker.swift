@@ -43,6 +43,7 @@ struct SettingsWindowTracker: NSViewRepresentable {
             guard let window, window !== observed else { return }
             detach()
             observed = window
+            model.window = window
             let center = NotificationCenter.default
             func observe(_ name: Notification.Name, _ body: @escaping @MainActor (NSWindow) -> Void) {
                 observers.append(center.addObserver(forName: name, object: window, queue: .main) { note in
@@ -109,22 +110,8 @@ final class CloseGuard: NSObject, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if let allowed = original?.windowShouldClose?(sender), !allowed { return false }
         guard model.hasChanges else { return true }
-        let alert = NSAlert()
-        alert.messageText = "저장하지 않은 변경이 있습니다"
-        alert.informativeText = "저장하지 않고 닫으면 이번에 바꾼 내용이 사라집니다."
-        alert.addButton(withTitle: "저장")
-        alert.addButton(withTitle: "저장 안 함")
-        alert.addButton(withTitle: "취소")
-        alert.beginSheetModal(for: sender) { [model] response in
-            switch response {
-            case .alertFirstButtonReturn:
-                if model.save() { sender.close() }  // 저장 실패·입력 오류면 창을 연 채 둔다(하단에 이유 표시)
-            case .alertSecondButtonReturn:
-                model.cancel()
-                sender.close()
-            default:
-                break
-            }
+        model.askBeforeLeaving(in: sender) { leave in
+            if leave { sender.close() }  // 저장 실패·입력 오류면 창을 연 채 둔다(하단에 이유 표시)
         }
         return false
     }

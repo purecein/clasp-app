@@ -29,17 +29,55 @@ final class SettingsModel {
     }
     @ObservationIgnored private var loadingEdit = false
     @ObservationIgnored private var foundTask: Task<Void, Never>?
+    /// 동작 삭제 확인을 기다리는 앱 변경(Q2)
+    private(set) var pendingApp: AppEntry?
     private(set) var saveMessage: String?
     private(set) var installedCache: [String: Bool] = [:]
 
+    /// 종료 요청(applicationShouldTerminate)에서 draft를 물어보기 위한 접근점
+    static weak var current: SettingsModel?
+    @ObservationIgnored weak var window: NSWindow?
+
     init(coordinator: Coordinator) {
         self.coordinator = coordinator
+    }
+
+    /// 저장하지 않은 변경이 있을 때 저장 / 저장 안 함 / 취소를 시트로 묻는다(Q4). leave(true) = 떠나도 됨(저장했거나 버림), false = 머문다.
+    /// 저장이 실패하거나 입력 오류면 false(이유는 하단에 표시).
+    func askBeforeLeaving(in window: NSWindow, leave: @escaping @MainActor (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "저장하지 않은 변경이 있습니다"
+        alert.informativeText = "저장하지 않고 닫으면 이번에 바꾼 내용이 사라집니다."
+        alert.addButton(withTitle: "저장")
+        alert.addButton(withTitle: "저장 안 함")
+        alert.addButton(withTitle: "취소")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                switch response {
+                case .alertFirstButtonReturn: leave(self?.save() ?? false)
+                case .alertSecondButtonReturn:
+                    self?.cancel()
+                    leave(true)
+                default: leave(false)
+                }
+            }
+        }
+    }
+
+    /// 종료 요청: 변경이 있으면 설정 창을 앞으로 내고 묻는다(Clasp 자신의 창이라 D2와 무관). 없으면 바로 true.
+    func confirmTermination(_ done: @escaping @MainActor (Bool) -> Void) {
+        guard hasChanges, let window else { done(true); return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        askBeforeLeaving(in: window, leave: done)
     }
 
     // MARK: 창 열림·닫힘 (Q5)
 
     /// 창이 실제로 보이게 됐을 때(처음 열림, 다시 열림, 최소화 해제). draft는 없을 때만 새로 만든다.
     func windowShown() {
+        Self.current = self
         coordinator.settingsWindowOpen = true
         coordinator.onKeyFound = { [weak self] id in self?.keyFound(id) }
         if draft == nil {
@@ -94,14 +132,31 @@ final class SettingsModel {
 
     // MARK: 편집
 
-    func selectApp(_ entry: AppEntry) {
+    /// 앱을 고른 요청. 동작이 있는 키의 앱을 바꾸면 확인을 먼저 묻는다(Q2). 확인 전에는 draft가 바뀌지 않는다.
+    func requestApp(_ entry: AppEntry) {
+        if edit?.appChangeClearsAction(to: entry.bundleId) == true {
+            pendingApp = entry
+        } else {
+            selectApp(entry, clearAction: false)
+        }
+    }
+
+    func confirmPendingApp() {
+        guard let entry = pendingApp else { return }
+        pendingApp = nil
+        selectApp(entry, clearAction: true)
+    }
+
+    func cancelPendingApp() { pendingApp = nil }
+
+    private func selectApp(_ entry: AppEntry, clearAction: Bool) {
         guard var e = edit else { return }
         if e.app == nil {
             // D5: 바인딩을 만들 때 기본 색을 채운다
             let others = draft?.work.bindings.filter { $0.keyId != e.keyId } ?? []
             e.colorText = LEDPalette.defaultColor(forApp: entry.bundleId, existing: others).hex
         }
-        e.app = entry.ref
+        e.replaceApp(entry.ref, clearAction: clearAction)
         edit = e
     }
 

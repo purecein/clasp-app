@@ -108,6 +108,18 @@ nonisolated struct KeyEdit: Sendable, Equatable {
         action = ActionEditor(action: binding?.action)
     }
 
+    /// Q2(8.2, 키 하나 편집에도 적용: 사용자 결정): 동작이 있는 키의 대상 앱을 다른 bundleId로 바꾸면 동작이 지워진다(확인 필요).
+    func appChangeClearsAction(to bundleId: String) -> Bool {
+        guard let app, app.bundleId != bundleId else { return false }
+        return action.action != nil
+    }
+
+    /// 앱을 바꾼다. clearAction이면 동작도 지운다(동작 미지정, 입력값도 비움).
+    mutating func replaceApp(_ ref: AppRef, clearAction: Bool) {
+        app = ref
+        if clearAction { action = ActionEditor() }
+    }
+
     var colorValue: RGB? { HexColor.parse(colorText) }
 
     /// 저장을 막는 입력 오류. 바인딩이 있을 때만 색을 검사한다.

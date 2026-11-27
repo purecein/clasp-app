@@ -570,12 +570,12 @@ fbb6149
 - 동작 편집: 키 조합 = "기록" 버튼 → 창 안 로컬 키 모니터(NSEvent.addLocalMonitorForEvents(.keyDown), 전역 아님·입력 모니터링 권한 불필요)가 다음 keyDown 하나를 받아 ⌘⌥⇧⌃ + 키로 기록, 그 키는 창에서 소비. Esc는 기록 취소. 지원 키 = KeyCodeTable의 영문자 a~z·숫자 0~9뿐이고 그 밖(Return·F키·Space·기호 등)은 거부하고 "지원하지 않는 키입니다" 안내. 키 순서 = 단계 추가·삭제·▲▼ 순서 이동(드래그 대신), 단계별 기록, 2단계부터 지연(ms) 입력(빈 칸 = 기본 200, 첫 단계 0; 0~10000 정수 아니면 저장 막음). 메뉴 = 단계별 제목 텍스트 칸(추가·삭제), "앱 메뉴에서 고르기"는 비활성 자리. 종류별 편집값을 따로 들고 있어 종류를 바꿨다 돌아와도 입력이 남는다. 미완성(예: 조합 미기록)이면 저장 시 동작 미지정으로 저장되고 영역 아래 주황 안내가 뜬다.
 - draft·저장·취소·닫기(Q4): 창이 보이게 되면 현재 config에서 `SettingsDraft`(활성 장치 keys/bindings 사본 + 기준본) 생성, 편집은 `KeyEdit` → `draft.apply`로만. "저장" → `Coordinator.saveKeyEdits`: 현재 config 위에 **해당 장치의 keys/bindings만** 교체해(`draft.applied(to:)`) BindingStore 원자적 저장 → config 교체 → `ledSync.updateBindings`(전체 동기화) 순. 실패하면 config·LED 그대로. ui·pause·led·다른 장치·rejected*·모르는 필드(extra)는 저장 시점의 현재 값을 그대로 둔다(메뉴바 토글이 draft 이후에 바뀌어도 덮어쓰지 않음, 단위 테스트). "취소" = draft를 기준본으로. 창 닫기(빨간 버튼·⌘W): NSWindow delegate를 감싼 `CloseGuard.windowShouldClose`가 변경이 있으면 시트로 저장/저장 안 함/취소를 묻는다(저장이 실패하거나 입력 오류면 창을 연 채 둠). 창이 닫히면 draft를 버리고 다시 열면 현재 config에서 새로 만든다. 이름을 비우면 keys 항목 삭제, "바인딩 삭제"는 바인딩만 지우고 keys 이름은 남김(D9, 6.1).
 - settingsWindowOpen 추적: `SettingsWindowTracker`(NSViewRepresentable)가 NSWindow 알림을 직접 본다. 기준 = `NSWindow.isVisible`. 보이게 됨(didBecomeKey·didDeminiaturize에서 isVisible 확인) → true, 최소화 → false(draft 유지), willClose → false(draft 버림). SwiftUI onAppear/onDisappear는 Settings 창을 닫았다 다시 열 때 일관되지 않아 쓰지 않았다. 다른 창에 가려진 경우(occlusion)는 열림으로 본다(닫은 게 아니고 키 찾기는 계속 유효). 실행으로 로그 "설정 창 열림(키 찾기 켬)/닫힘(키 찾기 끔)"과 다시 열기를 확인.
-- 키 찾기(Q5): Coordinator.handleKey가 일시 정지가 아니고 settingsWindowOpen이면 동작·키 누름 표시 없이 `onKeyFound(keyID)` 호출 → SettingsModel이 그 칸을 선택하고 1.2초 초록 점선. 일시 정지 중에는 기존 순서(1. 일시 정지 무시)대로 키 찾기도 안 한다(Q3 "누르면 아무 일 없음").
+- 키 찾기(Q5): Coordinator.handleKey가 일시 정지가 아니고 settingsWindowOpen이면 동작·키 누름 표시 없이 `onKeyFound(keyID)` 호출 → SettingsModel이 그 칸을 선택하고 1.2초 초록 점선. 일시 정지 중에도 키 찾기는 한다(사용자 결정: Q3가 막는 것은 동작 실행·표시).
 - 권한 배너: AXIsProcessTrusted false면 상단에 "손쉬운 사용 권한이 없어 동작 실행과 원래 키 입력 차단이 되지 않습니다"와 "시스템 설정 열기"(x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility). 다시 확인은 창이 열릴 때(tracker onShown)와 NSApplication.didBecomeActiveNotification에서만(폴링 없음).
 - P6b 경미 사항(설정 창이 열린 사이 끝난 실행 실패): 설정 창이 열려 있으면 키는 동작을 시작하지 않으므로 이 경로는 "창을 열기 전에 시작한 keySequence가 창이 열린 뒤 실패로 끝나는" 경우뿐이다. 그때 HUD는 Q7로 안 뜨니 알림이 필요하다고 판단해, 실패 알림 조건을 "HUD가 표시되지 않았고 일시 정지가 아닐 때"로 바꿨다(기존 `!pressHud`와 합침). 이제 표시도 알림도 없이 사라지는 경로는 일시 정지 중에 끝난 실패(Q3: 표시 없음)와 로그뿐이다.
 
 ### 설계와 달라진 점
-- 없음. 설계가 정하지 않은 부분의 해석: (1) 단일 키에서 대상 앱을 바꿔도 동작은 지우지 않는다(Q2의 "지운다"는 8.2 여러 키 일괄 지정 항목이라 P7b). (2) 칸·편집 영역의 LED·상태는 draft 기준. (3) 키 찾기는 일시 정지 중 동작하지 않음. (4) 동작 종류에 "동작 없음"(Q1) 세그먼트 추가(화면 설계 8절은 3개).
+- 없음. 설계가 정하지 않은 부분의 해석: (1) [사용자 결정으로 수정됨, P7a-review-1] 키 하나 편집에도 Q2 적용: 동작이 있는 키의 대상 앱을 다른 bundleId로 바꾸면 확인("대상 앱을 바꾸면 이 키의 동작이 지워집니다")을 띄우고, 확인 → 동작 미지정 + 앱 변경, 취소 → 앱 변경도 취소(draft에만 반영). (2) 칸·편집 영역의 LED·상태는 draft 기준. (3) [사용자 결정으로 수정됨] 키 찾기는 일시 정지 중에도 한다(설정 창이 열려 있으면 handleKey가 일시 정지 검사보다 먼저 onKeyFound를 부름. 동작·표시는 없음). (4) 동작 종류에 "동작 없음"(Q1) 세그먼트 추가(화면 설계 8절은 3개).
 
 ### 사용자 확인 필요 항목
 - 앱을 실행해 설정 창 모양이 화면 설계(3·5·8·9절)와 같은지(스크린샷을 못 찍어 눈으로 못 봄; UI 요소 목록으로 구성만 확인).
@@ -590,9 +590,15 @@ fbb6149
 - P7c: "장치 관리…" 자리, 장치 표시 드롭다운(지금은 활성 장치 이름만).
 - P7d: "일반…" 자리, 키 누름 표시 토글 연결(`Coordinator.setPressHudEnabled`).
 - P7e: "실행해 보기"·"앱 메뉴에서 고르기"·"장치에서 미리보기" 자리(KeyEditorView/ActionEditorView에 비활성 버튼). draft.work를 그대로 실행 입력으로 쓸 수 있다.
-- 알려진 한계: 앱 종료(⌘Q) 시 저장 안 한 draft는 묻지 않고 버려진다. 이 환경에서는 osascript로 Clasp를 앞으로 가져오지 못해 키 입력·텍스트 입력은 직접 시험하지 못했고(AX 버튼 누름·값 읽기만) 키 조합 기록 모니터는 사람이 확인해야 한다.
+- 종료 시 저장 질문(P7a-review-1 주요 3): applicationShouldTerminate에서 draft 변경이 있으면 설정 창을 앞으로 내고 같은 시트(저장/저장 안 함/취소)를 띄운다. 취소·저장 실패면 종료 취소(reply false), 저장·저장 안 함이면 기존 종료 흐름(24키 끄기 → shutdown). 변경이 없으면 기존대로.
+- 알려진 한계: 이 환경에서는 osascript로 Clasp를 앞으로 가져오지 못해 키 입력·텍스트 입력은 직접 시험하지 못했고(AX 버튼 누름·값 읽기만) 키 조합 기록 모니터는 사람이 확인해야 한다.
 
 ### 검증 결과
 - (구현 직후) 빌드·테스트(CLAUDE.md 명령) 성공, Swift 6 경고 없음. 단위 테스트 SettingsDraftTests 18개 추가(draft 변경 감지·되돌리기, 이름 규칙, 바인딩 삭제, 저장 범위(ui/pause/rejected/extra 보존), 칸 상태, 기본 색, HEX 검증, 동작 편집값 왕복, 키 기록 변환).
 - 실행 확인(2026-11-27, Debug, 시작 전 config.json 백업): 메뉴바 "설정…" → 창 열림·"설정 창 열림(키 찾기 켬)" 로그. 격자·우측 편집·하단 요소 목록 확인. Key 0 색 스와치를 AX로 눌러 draft만 바꿈 → "저장하지 않은 변경 있음" 표시, config.json 해시 그대로. "취소" → 색 00E5FF로 복귀, 파일 그대로. 다시 편집 후 "저장" → 로그 "설정 저장", "동기화 요청(전체): 바인딩 변경", "키 편집 저장: 바인딩 4개", 백업 대비 diff는 Key 0 ledColor 한 줄뿐(나머지 보존). 변경 후 닫기 → 시트(저장/저장 안 함/취소), 취소 → 창 유지, 저장 안 함 → 닫힘·파일 변화 없음, 다시 열면 저장된 값. 설치 앱 조회 로그 "색인 501개 중 목록 405개".
 - 확인 뒤 config.json을 백업 그대로 복원(해시 일치), Clasp 종료.
+
+### 수정 1 (P7a-review-1)
+- 일시 정지 중 키 찾기: Coordinator.handleKey 순서를 설정 창 검사 → 일시 정지 검사로 바꿈.
+- 키 하나 편집 Q2: `KeyEdit.appChangeClearsAction`/`replaceApp`(순수, AppChangeTests 4개), SettingsModel.requestApp/pendingApp, KeyEditorView 확인 알림.
+- 종료 시 저장 질문: `SettingsModel.askBeforeLeaving`(창 닫기와 공유), `confirmTermination`, ClaspAppDelegate. 실행 확인: 변경 후 종료 요청 → 시트, 취소 → 계속 실행, 다시 종료 → 저장 안 함 → 종료·config.json 변화 없음. Q2 알림·일시 정지 중 키 찾기는 실제 조작 못 해 사용자 확인 필요.

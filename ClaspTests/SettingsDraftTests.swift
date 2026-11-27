@@ -271,3 +271,44 @@ struct SettingsDraftTests {
         #expect(KeyCodeTable.name(forKeyCode: 29) == "0")
     }
 }
+
+/// Q2: 키 하나 편집에서 대상 앱 변경(사용자 결정)
+struct AppChangeTests {
+    private func edit(action: ActionSpec?) -> KeyEdit {
+        let binding = KeyBinding(keyId: 1, app: AppRef(bundleId: "com.apple.logic10", name: "Logic Pro"), action: action, ledColor: RGB(hex: "FF9A00")!)
+        let device = DeviceConfig(id: "d", driver: "sayodevice-6x4f",
+                                  match: DeviceIdentity(vendorID: 32905, productID: 8, manufacturer: nil, product: nil, serial: nil),
+                                  keys: [], bindings: [binding])
+        return KeyEdit(keyId: 1, device: device)
+    }
+
+    @Test func differentAppWithActionNeedsConfirmation() {
+        let e = edit(action: .keystroke(KeyCombo(key: "b", modifiers: [.cmd])))
+        #expect(e.appChangeClearsAction(to: "com.apple.finder"))
+        #expect(!e.appChangeClearsAction(to: "com.apple.logic10"))  // 같은 앱
+    }
+
+    @Test func noActionOrNoAppNeedsNoConfirmation() {
+        #expect(!edit(action: nil).appChangeClearsAction(to: "com.apple.finder"))
+        let empty = KeyEdit(keyId: 3, device: nil)
+        #expect(!empty.appChangeClearsAction(to: "com.apple.finder"))
+    }
+
+    @Test func confirmedChangeClearsActionOnlyInDraft() {
+        var e = edit(action: .menu(path: ["File", "Export"]))
+        e.replaceApp(AppRef(bundleId: "com.apple.finder", name: "Finder"), clearAction: true)
+        #expect(e.app?.bundleId == "com.apple.finder")
+        #expect(e.action.action == nil && e.action.kind == .none)
+        // 색은 유지
+        #expect(e.colorText == "FF9A00")
+        // 취소는 replaceApp을 부르지 않으므로 그대로(모델이 pendingApp만 버림)
+        let kept = edit(action: .menu(path: ["File"]))
+        #expect(kept.action.action == .menu(path: ["File"]))
+    }
+
+    @Test func changeWithoutClearKeepsAction() {
+        var e = edit(action: .keystroke(KeyCombo(key: "b", modifiers: [.cmd])))
+        e.replaceApp(AppRef(bundleId: "x", name: "X"), clearAction: false)
+        #expect(e.action.action != nil)
+    }
+}

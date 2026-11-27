@@ -10,9 +10,31 @@ import SwiftUI
 @MainActor
 final class ClaspAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Q4: 설정 창에 저장하지 않은 변경이 있으면 종료 전에 묻는다. 취소·저장 실패면 종료하지 않는다.
+        if let settings = SettingsModel.current, settings.hasChanges, settings.window != nil {
+            settings.confirmTermination { leave in
+                guard leave else {
+                    sender.reply(toApplicationShouldTerminate: false)
+                    return
+                }
+                Self.continueTermination(sender)
+            }
+            return .terminateLater
+        }
         guard let model = KeypadInputModel.current else { return .terminateNow }
         let wait = model.beginTermination { sender.reply(toApplicationShouldTerminate: true) }
         return wait ? .terminateLater : .terminateNow
+    }
+
+    /// 기존 종료 흐름(24키 LED 끄기 → shutdown)
+    private static func continueTermination(_ sender: NSApplication) {
+        guard let model = KeypadInputModel.current else {
+            sender.reply(toApplicationShouldTerminate: true)
+            return
+        }
+        if !model.beginTermination(completion: { sender.reply(toApplicationShouldTerminate: true) }) {
+            sender.reply(toApplicationShouldTerminate: true)
+        }
     }
 }
 
