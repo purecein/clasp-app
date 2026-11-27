@@ -36,7 +36,7 @@ struct ClaspApp: App {
         .menuBarExtraStyle(.menu)
 
         Settings {
-            SettingsView()
+            SettingsView(keypad: keypad, accessibility: accessibility)
         }
     }
 }

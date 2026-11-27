@@ -1,0 +1,220 @@
+//
+//  KeyEditorView.swift
+//  Clasp
+//
+
+import AppKit
+import ClaspDevice
+import SwiftUI
+
+/// 우측 키 하나 편집(설계 8.2): 키 이름 / 대상 앱 / LED 색 / 동작 / 바인딩 삭제·실행해 보기(자리).
+struct KeyEditorView: View {
+    @Bindable var model: SettingsModel
+    @State private var pickerOpen = false
+    @State private var pickerProblem: String?
+
+    var body: some View {
+        if let edit = model.edit {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header(edit)
+                    section("키 이름") {
+                        TextField("키 라벨에 적을 이름", text: field(\.name, ""))
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    section("대상 앱") { appButton(edit) }
+                    section("LED 색 (켜짐)") { colorSection(edit) }
+                        .disabled(edit.app == nil)
+                    section("동작 종류") {
+                        Picker("동작 종류", selection: kindBinding) {
+                            ForEach(ActionKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        ActionEditorView(model: model, edit: edit)
+                    }
+                    .disabled(edit.app == nil)
+                    HStack {
+                        Button("바인딩 삭제", role: .destructive) { model.deleteBinding() }
+                            .disabled(model.draft?.work.binding(forKeyID: edit.keyId) == nil)
+                        Spacer()
+                        Button("실행해 보기") {}.disabled(true).help("P7e에서 제공")
+                    }
+                }
+                .padding(16)
+            }
+        }
+    }
+
+    private func header(_ edit: KeyEdit) -> some View {
+        let pos = KeyLayout.position(ofKeyID: edit.keyId)
+        let info = model.cell(edit.keyId)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("키 \(edit.keyId)").font(.title2.bold())
+            Text("행 \(pos?.row ?? 0) · 열 \(pos?.column ?? 0)" + statusText(info))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private func statusText(_ info: CellInfo?) -> String {
+        guard let info, info.kind != .empty else { return "" }
+        if !info.appInstalled { return " · 대상 앱 미설치" }
+        return info.appRunning ? (info.ledOn ? " · 대상 앱 실행 중 · LED 켜짐" : " · 대상 앱 실행 중 · 동작 미지정이라 LED 꺼짐")
+                               : " · 대상 앱 실행 안 됨 · LED 꺼짐"
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.subheadline.bold())
+            content()
+        }
+    }
+
+    // MARK: 바인딩 도우미
+
+    private func field<T>(_ kp: WritableKeyPath<KeyEdit, T>, _ fallback: T) -> Binding<T> {
+        Binding(get: { model.edit?[keyPath: kp] ?? fallback }, set: { model.edit?[keyPath: kp] = $0 })
+    }
+
+    private var kindBinding: Binding<ActionKind> {
+        Binding(get: { model.edit?.action.kind ?? .none }, set: { model.edit?.action.kind = $0 })
+    }
+
+    // MARK: 대상 앱
+
+    private func appButton(_ edit: KeyEdit) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                model.catalog.refresh()
+                pickerOpen = true
+            } label: {
+                HStack {
+                    if let app = edit.app {
+                        AppIconView(bundleId: app.bundleId, pathHint: nil)
+                        Text(app.name)
+                    } else {
+                        Text("앱 선택…").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .popover(isPresented: $pickerOpen, arrowEdge: .bottom) {
+                AppPickerView(catalog: model.catalog) { entry in
+                    model.selectApp(entry)
+                    pickerOpen = false
+                } chooseOther: {
+                    let result = model.catalog.chooseOther()
+                    if let entry = result.entry {
+                        model.selectApp(entry)
+                        pickerOpen = false
+                    }
+                    pickerProblem = result.problem
+                }
+            }
+            if let pickerProblem { Text(pickerProblem).font(.caption).foregroundStyle(.red) }
+            if edit.app == nil {
+                Text("앱을 고르면 이 키의 바인딩이 만들어집니다").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: LED 색
+
+    private func colorSection(_ edit: KeyEdit) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("라벨이 잘 보이는 색").font(.caption).foregroundStyle(.secondary)
+            swatches(LEDPalette.readable, selected: edit.colorValue?.hex)
+            Text("그 외 (라벨 글씨 대비 낮음)").font(.caption).foregroundStyle(.secondary)
+            swatches(LEDPalette.others, selected: edit.colorValue?.hex)
+            HStack {
+                Text("#")
+                TextField("RRGGBB", text: Binding(get: { model.edit?.colorText ?? "" }, set: { model.setColor(hex: $0) }))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 100)
+                    .font(.system(.body, design: .monospaced))
+                if let rgb = edit.colorValue {
+                    RoundedRectangle(cornerRadius: 4).fill(Color(rgb)).frame(width: 24, height: 24)
+                } else if edit.app != nil {
+                    Text("6자리 HEX").font(.caption).foregroundStyle(.red)
+                }
+                Spacer()
+                Button("장치에서 미리보기") {}.disabled(true).help("P7e에서 제공")
+            }
+        }
+    }
+
+    private func swatches(_ colors: [PaletteColor], selected: String?) -> some View {
+        HStack(spacing: 6) {
+            ForEach(colors) { c in
+                Button { model.setColor(hex: c.hex) } label: {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(RGB(hex: c.hex) ?? .off))
+                        .frame(width: 30, height: 30)
+                        .overlay(RoundedRectangle(cornerRadius: 6)
+                            .stroke(selected == c.hex ? Color.accentColor : Color.secondary.opacity(0.4),
+                                    lineWidth: selected == c.hex ? 3 : 1))
+                }
+                .buttonStyle(.plain)
+                .help("\(c.name) \(c.hex)")
+            }
+        }
+    }
+}
+
+struct AppIconView: View {
+    let bundleId: String
+    let pathHint: String?
+
+    var body: some View {
+        let path = pathHint ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId)?.path
+        Image(nsImage: path.map { NSWorkspace.shared.icon(forFile: $0) } ?? NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil)!)
+            .resizable().frame(width: 20, height: 20)
+    }
+}
+
+/// 대상 앱 목록(8.3): 실행 중인 앱 → 설치된 앱 → "다른 앱 선택…".
+struct AppPickerView: View {
+    let catalog: AppCatalog
+    let choose: (AppEntry) -> Void
+    let chooseOther: () -> Void
+    @State private var search = ""
+
+    private func filtered(_ list: [AppEntry]) -> [AppEntry] {
+        search.isEmpty ? list : list.filter { $0.name.localizedCaseInsensitiveContains(search) || $0.bundleId.localizedCaseInsensitiveContains(search) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("앱 검색", text: $search).textFieldStyle(.roundedBorder).padding(8)
+            List {
+                let running = filtered(catalog.running)
+                if !running.isEmpty {
+                    Section("실행 중인 앱") { ForEach(running) { row($0) } }
+                }
+                let runningIds = Set(catalog.running.map(\.bundleId))
+                let installed = filtered(catalog.installed).filter { !runningIds.contains($0.bundleId) }
+                Section(catalog.loading && installed.isEmpty ? "설치된 앱 (불러오는 중…)" : "설치된 앱") {
+                    ForEach(installed) { row($0) }
+                }
+            }
+            .listStyle(.plain)
+            Divider()
+            Button("다른 앱 선택…") { chooseOther() }.padding(8)
+        }
+        .frame(width: 320, height: 420)
+    }
+
+    private func row(_ entry: AppEntry) -> some View {
+        Button { choose(entry) } label: {
+            HStack {
+                AppIconView(bundleId: entry.bundleId, pathHint: entry.path)
+                Text(entry.name).lineLimit(1)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

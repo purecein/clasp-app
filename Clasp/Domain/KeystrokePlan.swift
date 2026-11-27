@@ -92,6 +92,13 @@ nonisolated enum KeyCodeTable {
         table[name.lowercased()]
     }
 
+    /// 가상 키코드 -> 키 이름(키 조합 기록용). 표에 없는 키는 nil.
+    static func name(forKeyCode code: UInt16) -> String? {
+        reverse[code]
+    }
+
+    private static let reverse: [UInt16: String] = Dictionary(uniqueKeysWithValues: table.map { ($0.value, $0.key) })
+
     private static let table: [String: UInt16] = [
         "a": UInt16(kVK_ANSI_A), "b": UInt16(kVK_ANSI_B), "c": UInt16(kVK_ANSI_C),
         "d": UInt16(kVK_ANSI_D), "e": UInt16(kVK_ANSI_E), "f": UInt16(kVK_ANSI_F),

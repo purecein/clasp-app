@@ -559,11 +559,40 @@ fbb6149
 8025a28
 
 ### 한 일
+- 새 파일: Domain/{LEDColors, KeyEdit, SettingsDraft}.swift, UI/{AppCatalog, SettingsModel, SettingsWindowTracker, KeyGridView, KeyEditorView, ActionEditorView}.swift, UI/SettingsView.swift(교체), ClaspTests/SettingsDraftTests.swift(18개). 수정: Coordinator(settingsWindowOpen 연결·onKeyFound·saveKeyEdits·실패 알림 조건), ClaspApp(SettingsView 인자), KeystrokePlan(KeyCodeTable.name(forKeyCode:) 역조회).
+- 화면: 기존 `Settings` 장면 유지(메뉴바 "설정…"이 NSApp.activate로 앞으로 가져옴). 상단(키 배치 · 장치 이름·연결 상태 · 비활성 "장치 관리…/앱 플러그인…/일반…" — P7c/P7e/P7d 자리) / 좌측 6×4 격자(KeyLayout 지그재그 그대로, 행·열 → Key ID 역표) / 우측 키 하나 편집 / 하단(저장하지 않은 변경 있음, 취소, 저장).
+- 칸 상태(화면 설계 9절, `CellInfo.make` 순수 함수): 빈 키 = "비어 있음"(이름만 있으면 이름은 표시, 색 막대·LED 표시 없음) / 앱+동작 = 앱·동작 요약, 우상단 "LED 켬/끔"(6.3: 바인딩+동작+앱 실행 중일 때만 켬), 좌하단 설정 색 막대, 앱이 실행 중이면 그 색으로 옅게(α0.18) / 앱+동작 없음 = "동작 미지정", LED 끔(Q1) / 선택 = 파란 테두리 / 키 찾기 = 초록 점선(1.2초) / 앱 미설치(NSWorkspace.urlForApplication == nil, 실행 중이면 설치로 봄) = 주황 "앱 미설치". 칸은 draft 기준이라 편집 중 "저장하면 이렇게 된다"를 보여 준다(LED 실제 쓰기는 저장 전까지 없음).
+- 우측 편집: 키 이름(D9) / 대상 앱 / LED 색 / 동작 종류 4개 세그먼트(동작 없음·키 조합·키 순서·메뉴) + 편집 영역 / "바인딩 삭제" / "실행해 보기"(비활성 자리). 앱을 고르기 전에는 LED 색·동작 영역이 비활성(바인딩은 앱을 고르면 생김).
+- 대상 앱(8.3): 팝오버에 ① 실행 중인 앱(NSWorkspace.runningApplications 중 activationPolicy .regular, Clasp 자신 제외) ② 설치된 앱 ③ "다른 앱 선택…"(NSOpenPanel .application). 검색 필드. 이름·아이콘 표시, 저장은 `AppRef{bundleId, name}`. 목록은 팝오버를 열 때 한 번 조회(폴링 없음).
+  - 설치 앱 조회 방법: **Spotlight NSMetadataQuery**(`kMDItemContentTypeTree == 'com.apple.application-bundle'`, 범위 NSMetadataQueryLocalComputerScope)로 경로를 받고 Bundle로 Info.plist를 읽어 bundleId·이름을 얻는다(메인 밖에서). 근거: DocumentationSearch로 LaunchServices·NSWorkspace 문서를 찾았으나 "설치 앱 전체"를 돌려주는 공개 API를 찾지 못했고(문서 검색 결과 무관), SDK 헤더 LSInfo.h에도 LSCopyAllApplicationURLs가 없다(LSCopyApplicationURLsForBundleIdentifier는 번들 ID를 알아야 함, NSWorkspace.urlsForApplications(toOpen:)은 콘텐츠 유형별). 폴더를 직접 훑지 않으면서 하위 폴더·~/Applications까지 시스템 색인이 알고 있다. 실행 확인: 색인 501개 → 앱 안의 앱(경로에 ".app/")·LSBackgroundOnly 제외 405개. `mdfind`로 /Applications/Adobe Lightroom Classic/…, ~/Applications 하위가 색인에 있음 확인(목록 화면에서 Lightroom Classic이 나오는지는 사람 눈 확인 필요). 한계: Spotlight가 꺼져 있거나 색인에 없는 앱은 목록에 없다 → 실행 중 목록과 "다른 앱 선택…"으로 보완.
+- LED 색: D10 팔레트 7색+4색(값은 표 그대로, `LEDPalette`) 스와치 + HEX 입력(`#` 허용, 6자리 16진 검사 — RGB(hex:)가 "+12345" 같은 부호 입력도 받아서 `HexColor.parse`로 따로 검사). 잘못된 HEX는 입력 칸 옆에 표시하고 저장 버튼을 막는다. "장치에서 미리보기"는 비활성 자리.
+  - 기본값(D5): 새 바인딩을 만들 때 같은 앱의 다른 키가 있으면 그 색(같은 앱 = 같은 계열, D10), 없으면 "라벨이 잘 보이는 색" 7색 중 이 장치의 다른 바인딩이 쓰지 않는 첫 색(앱마다 다른 계열이라는 D10 전제), 모두 쓰였으면 첫 색(흰색 FFFFFF). 근거: 설계가 "기본값 하나를 개발 중 정한다"고만 했고, D10의 "앱마다 구분되는 색" 전제를 따르면 고정값 하나보다 낫다. 사용자가 팔레트·HEX로 바꾼다.
+- 동작 편집: 키 조합 = "기록" 버튼 → 창 안 로컬 키 모니터(NSEvent.addLocalMonitorForEvents(.keyDown), 전역 아님·입력 모니터링 권한 불필요)가 다음 keyDown 하나를 받아 ⌘⌥⇧⌃ + 키로 기록, 그 키는 창에서 소비. Esc는 기록 취소. 지원 키 = KeyCodeTable의 영문자 a~z·숫자 0~9뿐이고 그 밖(Return·F키·Space·기호 등)은 거부하고 "지원하지 않는 키입니다" 안내. 키 순서 = 단계 추가·삭제·▲▼ 순서 이동(드래그 대신), 단계별 기록, 2단계부터 지연(ms) 입력(빈 칸 = 기본 200, 첫 단계 0; 0~10000 정수 아니면 저장 막음). 메뉴 = 단계별 제목 텍스트 칸(추가·삭제), "앱 메뉴에서 고르기"는 비활성 자리. 종류별 편집값을 따로 들고 있어 종류를 바꿨다 돌아와도 입력이 남는다. 미완성(예: 조합 미기록)이면 저장 시 동작 미지정으로 저장되고 영역 아래 주황 안내가 뜬다.
+- draft·저장·취소·닫기(Q4): 창이 보이게 되면 현재 config에서 `SettingsDraft`(활성 장치 keys/bindings 사본 + 기준본) 생성, 편집은 `KeyEdit` → `draft.apply`로만. "저장" → `Coordinator.saveKeyEdits`: 현재 config 위에 **해당 장치의 keys/bindings만** 교체해(`draft.applied(to:)`) BindingStore 원자적 저장 → config 교체 → `ledSync.updateBindings`(전체 동기화) 순. 실패하면 config·LED 그대로. ui·pause·led·다른 장치·rejected*·모르는 필드(extra)는 저장 시점의 현재 값을 그대로 둔다(메뉴바 토글이 draft 이후에 바뀌어도 덮어쓰지 않음, 단위 테스트). "취소" = draft를 기준본으로. 창 닫기(빨간 버튼·⌘W): NSWindow delegate를 감싼 `CloseGuard.windowShouldClose`가 변경이 있으면 시트로 저장/저장 안 함/취소를 묻는다(저장이 실패하거나 입력 오류면 창을 연 채 둠). 창이 닫히면 draft를 버리고 다시 열면 현재 config에서 새로 만든다. 이름을 비우면 keys 항목 삭제, "바인딩 삭제"는 바인딩만 지우고 keys 이름은 남김(D9, 6.1).
+- settingsWindowOpen 추적: `SettingsWindowTracker`(NSViewRepresentable)가 NSWindow 알림을 직접 본다. 기준 = `NSWindow.isVisible`. 보이게 됨(didBecomeKey·didDeminiaturize에서 isVisible 확인) → true, 최소화 → false(draft 유지), willClose → false(draft 버림). SwiftUI onAppear/onDisappear는 Settings 창을 닫았다 다시 열 때 일관되지 않아 쓰지 않았다. 다른 창에 가려진 경우(occlusion)는 열림으로 본다(닫은 게 아니고 키 찾기는 계속 유효). 실행으로 로그 "설정 창 열림(키 찾기 켬)/닫힘(키 찾기 끔)"과 다시 열기를 확인.
+- 키 찾기(Q5): Coordinator.handleKey가 일시 정지가 아니고 settingsWindowOpen이면 동작·키 누름 표시 없이 `onKeyFound(keyID)` 호출 → SettingsModel이 그 칸을 선택하고 1.2초 초록 점선. 일시 정지 중에는 기존 순서(1. 일시 정지 무시)대로 키 찾기도 안 한다(Q3 "누르면 아무 일 없음").
+- 권한 배너: AXIsProcessTrusted false면 상단에 "손쉬운 사용 권한이 없어 동작 실행과 원래 키 입력 차단이 되지 않습니다"와 "시스템 설정 열기"(x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility). 다시 확인은 창이 열릴 때(tracker onShown)와 NSApplication.didBecomeActiveNotification에서만(폴링 없음).
+- P6b 경미 사항(설정 창이 열린 사이 끝난 실행 실패): 설정 창이 열려 있으면 키는 동작을 시작하지 않으므로 이 경로는 "창을 열기 전에 시작한 keySequence가 창이 열린 뒤 실패로 끝나는" 경우뿐이다. 그때 HUD는 Q7로 안 뜨니 알림이 필요하다고 판단해, 실패 알림 조건을 "HUD가 표시되지 않았고 일시 정지가 아닐 때"로 바꿨다(기존 `!pressHud`와 합침). 이제 표시도 알림도 없이 사라지는 경로는 일시 정지 중에 끝난 실패(Q3: 표시 없음)와 로그뿐이다.
 
 ### 설계와 달라진 점
+- 없음. 설계가 정하지 않은 부분의 해석: (1) 단일 키에서 대상 앱을 바꿔도 동작은 지우지 않는다(Q2의 "지운다"는 8.2 여러 키 일괄 지정 항목이라 P7b). (2) 칸·편집 영역의 LED·상태는 draft 기준. (3) 키 찾기는 일시 정지 중 동작하지 않음. (4) 동작 종류에 "동작 없음"(Q1) 세그먼트 추가(화면 설계 8절은 3개).
 
 ### 사용자 확인 필요 항목
+- 앱을 실행해 설정 창 모양이 화면 설계(3·5·8·9절)와 같은지(스크린샷을 못 찍어 눈으로 못 봄; UI 요소 목록으로 구성만 확인).
+- 실제 키패드 키를 눌러 설정 창에서 해당 칸이 선택되고(초록 점선) 동작이 실행되지 않으며 키 누름 표시가 안 뜨는지.
+- 대상 앱 목록에 Lightroom Classic(/Applications/Adobe Lightroom Classic/)이 설치 앱으로 나오는지, "다른 앱 선택…"이 되는지.
+- 키 조합 기록(⌘B 등 기록, 지원하지 않는 키 안내), 키 순서 단계 추가·삭제·순서·지연, 메뉴 경로 입력 → 저장 → 실제 키로 동작하는지.
+- 손쉬운 사용 권한을 끈 상태의 배너(이 Mac은 허용 상태라 확인 못 함). 앱 활성화 때 배너가 사라지는지.
+- 변경 후 창 닫기 시 저장/저장 안 함/취소 질문(⌘W 포함).
 
 ### 다음 단계로 넘길 것
+- P7b: 여러 키 선택·일괄 지정(D8), Q2 확인, DevMenu(DEBUG) 제거. SettingsModel.selectedKey를 집합으로 넓히면 되고, draft.apply는 키 단위라 재사용 가능.
+- P7c: "장치 관리…" 자리, 장치 표시 드롭다운(지금은 활성 장치 이름만).
+- P7d: "일반…" 자리, 키 누름 표시 토글 연결(`Coordinator.setPressHudEnabled`).
+- P7e: "실행해 보기"·"앱 메뉴에서 고르기"·"장치에서 미리보기" 자리(KeyEditorView/ActionEditorView에 비활성 버튼). draft.work를 그대로 실행 입력으로 쓸 수 있다.
+- 알려진 한계: 앱 종료(⌘Q) 시 저장 안 한 draft는 묻지 않고 버려진다. 이 환경에서는 osascript로 Clasp를 앞으로 가져오지 못해 키 입력·텍스트 입력은 직접 시험하지 못했고(AX 버튼 누름·값 읽기만) 키 조합 기록 모니터는 사람이 확인해야 한다.
 
 ### 검증 결과
+- (구현 직후) 빌드·테스트(CLAUDE.md 명령) 성공, Swift 6 경고 없음. 단위 테스트 SettingsDraftTests 18개 추가(draft 변경 감지·되돌리기, 이름 규칙, 바인딩 삭제, 저장 범위(ui/pause/rejected/extra 보존), 칸 상태, 기본 색, HEX 검증, 동작 편집값 왕복, 키 기록 변환).
+- 실행 확인(2026-11-27, Debug, 시작 전 config.json 백업): 메뉴바 "설정…" → 창 열림·"설정 창 열림(키 찾기 켬)" 로그. 격자·우측 편집·하단 요소 목록 확인. Key 0 색 스와치를 AX로 눌러 draft만 바꿈 → "저장하지 않은 변경 있음" 표시, config.json 해시 그대로. "취소" → 색 00E5FF로 복귀, 파일 그대로. 다시 편집 후 "저장" → 로그 "설정 저장", "동기화 요청(전체): 바인딩 변경", "키 편집 저장: 바인딩 4개", 백업 대비 diff는 Key 0 ledColor 한 줄뿐(나머지 보존). 변경 후 닫기 → 시트(저장/저장 안 함/취소), 취소 → 창 유지, 저장 안 함 → 닫힘·파일 변화 없음, 다시 열면 저장된 값. 설치 앱 조회 로그 "색인 501개 중 목록 405개".
+- 확인 뒤 config.json을 백업 그대로 복원(해시 일치), Clasp 종료.

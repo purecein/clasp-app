@@ -29,8 +29,10 @@ final class Coordinator {
 
     /// 키 누름 결과 수신(추가 관찰용. 키 누름 표시는 Coordinator가 직접 부른다). 일시 정지 중에는 호출하지 않는다.
     @ObservationIgnored var onPressResult: ((KeyPressResult) -> Void)?
-    /// 설정 창 열림(Q5). P7a에서 연결한다.
+    /// 설정 창 열림(Q5). 설정 창이 실제로 보이는 동안 true(SettingsWindowTracker가 정한다).
     @ObservationIgnored var settingsWindowOpen = false
+    /// 키 찾기(Q5): 설정 창이 열려 있을 때 키패드 키를 누르면 Key ID를 설정 창에 알린다.
+    @ObservationIgnored var onKeyFound: ((Int) -> Void)?
     /// LED 동기화 결과가 바뀔 때 UI 갱신용
     @ObservationIgnored var onChange: (() -> Void)?
 
@@ -95,6 +97,21 @@ final class Coordinator {
         }
     }
 
+    /// 설정 창의 "저장"(Q4). 키 편집 범위(해당 장치의 keys/bindings)만 현재 config 위에 반영해 저장하고,
+    /// 성공하면 config 교체 → LED 바인딩 갱신(전체 동기화)까지 한다. 저장하지 못하면 false(config·LED 그대로).
+    func saveKeyEdits(_ draft: SettingsDraft) -> Bool {
+        guard let next = draft.applied(to: config) else {
+            let message = "설정 저장 실패: 장치 \(draft.deviceId)가 설정에 없음"
+            configIssues.append(message)
+            Logger.ui.error("\(message, privacy: .public)")
+            return false
+        }
+        guard persist(next) else { return false }
+        ledSync.updateBindings(next.activeDevice?.bindings.map(\.ledBinding) ?? [])
+        Logger.ui.info("키 편집 저장: 바인딩 \(next.activeDevice?.bindings.count ?? 0, privacy: .public)개")
+        return true
+    }
+
     /// 키 누름 표시 켜기·끄기(D13, 8.1 바로가기·8.6). 일반 설정 항목이므로 바꾸는 즉시 config.json에 저장한다(8.6: Q4의 저장 버튼은 키 편집 화면에만 적용).
     func setPressHudEnabled(_ value: Bool) {
         guard config.ui.pressHud != value else { return }
@@ -145,7 +162,8 @@ final class Coordinator {
             return
         }
         guard !settingsWindowOpen else {
-            Logger.action.info("설정 창 열림: 키 \(keyID, privacy: .public)는 키 찾기만 (P7a 연결 자리)")
+            Logger.action.info("설정 창 열림: 키 \(keyID, privacy: .public)는 키 찾기만")
+            onKeyFound?(keyID)
             return
         }
         let front = NSWorkspace.shared.frontmostApplication.flatMap { app in
@@ -182,11 +200,11 @@ final class Coordinator {
         let name = result.keyName.map { " \($0)" } ?? ""
         Logger.action.info("키 \(result.keyID, privacy: .public)\(name, privacy: .public) 앱=\(result.appName ?? "-", privacy: .public) 동작=\(result.actionSummary ?? "-", privacy: .public) 결과=\(result.outcome.label, privacy: .public)")
         onPressResult?(result)
-        if PressHUDPolicy.shouldShow(pressHudEnabled: config.ui.pressHud, paused: paused, settingsWindowOpen: settingsWindowOpen) {
-            hud.show(result)
-        }
-        // 실행 실패 알림은 표시를 꺼 두었을 때만(설계 D13·7장: 표시가 알림을 대신한다). 표시가 켜져 있으면 알림을 보내지 않아 중복이 없다.
-        if case .failed(let reason) = result.outcome, !config.ui.pressHud {
+        let hudShown = PressHUDPolicy.shouldShow(pressHudEnabled: config.ui.pressHud, paused: paused, settingsWindowOpen: settingsWindowOpen)
+        if hudShown { hud.show(result) }
+        // 실행 실패 알림은 키 누름 표시가 뜨지 않았을 때만(설계 D13·7장: 표시가 알림을 대신한다. 중복 없음).
+        // 표시를 꺼 둔 경우 외에, 설정 창이 열려 있는 사이 끝난 실패(Q7로 표시가 안 뜸)도 알림으로 알린다(P6b 경미 사항). 일시 정지 중에는 보내지 않는다(Q3).
+        if case .failed(let reason) = result.outcome, !hudShown, !paused {
             let label = result.keyName ?? "키 \(result.keyID)"
             notifier.notify(keyID: result.keyID, title: "Clasp: \(label) 동작 실패",
                             body: "\(result.appName ?? "") \(result.actionSummary ?? "") — \(reason)")

@@ -3,12 +3,113 @@
 //  Clasp
 //
 
+import AppKit
+import ClaspDevice
 import SwiftUI
 
-/// P0: 빈 설정 창. 내용은 이후 단계에서 채운다.
+extension Color {
+    init(_ rgb: RGB) {
+        self.init(red: Double(rgb.red) / 255, green: Double(rgb.green) / 255, blue: Double(rgb.blue) / 255)
+    }
+}
+
+/// 설정 창 — 키 편집(설계 8.2, 화면 설계 3·5·8·9절).
+/// 상단(장치·자리만 있는 버튼) / 좌측 6×4 격자 / 우측 키 하나 편집 / 하단 저장 영역.
 struct SettingsView: View {
+    let keypad: KeypadInputModel
+    let accessibility: AccessibilityPermission
+    @State private var model: SettingsModel
+
+    init(keypad: KeypadInputModel, accessibility: AccessibilityPermission) {
+        self.keypad = keypad
+        self.accessibility = accessibility
+        _model = State(initialValue: SettingsModel(coordinator: keypad.coordinator))
+    }
+
     var body: some View {
-        Color.clear
-            .frame(width: 480, height: 320)
+        VStack(spacing: 0) {
+            if !accessibility.isTrusted { permissionBanner }
+            topBar
+            Divider()
+            HStack(alignment: .top, spacing: 0) {
+                KeyGridView(model: model)
+                    .padding(16)
+                Divider()
+                if model.draft == nil {
+                    Text(keypad.coordinator.activeDevice == nil ? "선택된 장치가 없어 키를 편집할 수 없습니다" : "불러오는 중…")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    KeyEditorView(model: model)
+                        .frame(minWidth: 380, maxWidth: 420)
+                }
+            }
+            Divider()
+            bottomBar
+        }
+        .frame(minWidth: 960, minHeight: 640)
+        .background(SettingsWindowTracker(model: model, onShown: { accessibility.refresh() }))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            accessibility.refresh()  // 폴링하지 않고 앱이 활성화될 때(시스템 설정에서 돌아올 때)만 다시 확인
+        }
+    }
+
+    private var permissionBanner: some View {
+        HStack {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text("손쉬운 사용 권한이 없어 동작 실행과 원래 키 입력 차단이 되지 않습니다")
+                .font(.callout)
+            Spacer()
+            Button("시스템 설정 열기") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Color.orange.opacity(0.18))
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Text("키 배치").font(.title3.bold())
+            HStack(spacing: 6) {
+                Circle().fill(keypad.connectionState == .ready ? Color.green : Color.gray).frame(width: 8, height: 8)
+                Text("\(model.deviceTitle) · \(keypad.connectionState == .ready ? "연결됨" : keypad.stateText(keypad.connectionState))")
+                    .font(.callout)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
+            // 자리만(P7c 장치 관리, P7e 앱 플러그인, P7d 일반)
+            Button("장치 관리…") {}.disabled(true).help("P7c에서 제공")
+            Button("앱 플러그인…") {}.disabled(true).help("P7e에서 제공")
+            Button("일반…") {}.disabled(true).help("P7d에서 제공")
+            Spacer()
+        }
+        .buttonStyle(.link)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            if model.hasChanges {
+                Label("저장하지 않은 변경 있음", systemImage: "circle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.callout)
+            }
+            if let problem = model.blockingProblem ?? model.saveMessage {
+                Text(problem).font(.callout).foregroundStyle(.red)
+            }
+            if !keypad.coordinator.canSaveConfig {
+                Text("설정 파일 보호 중이라 저장할 수 없습니다").font(.callout).foregroundStyle(.red)
+            }
+            Spacer()
+            Button("취소") { model.cancel() }
+                .disabled(!model.hasChanges)
+            Button("저장") { model.save() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.canSave)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
     }
 }
