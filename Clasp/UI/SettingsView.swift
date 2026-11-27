@@ -54,8 +54,14 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    KeyEditorView(model: model)
-                        .frame(minWidth: 380, maxWidth: 420)
+                    Group {
+                        if model.isMultiSelect {
+                            BulkEditorView(model: model)
+                        } else {
+                            KeyEditorView(model: model)
+                        }
+                    }
+                    .frame(minWidth: 380, maxWidth: 420)
                 }
             }
             .frame(minHeight: Self.minBodyHeight, idealHeight: Self.idealBodyHeight)

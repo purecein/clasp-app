@@ -3,6 +3,7 @@
 //  Clasp
 //
 
+import AppKit
 import ClaspDevice
 import SwiftUI
 
@@ -10,14 +11,15 @@ import SwiftUI
 struct KeyGridView: View {
     let model: SettingsModel
 
-    /// 행·열 -> Key ID (KeyLayout의 지그재그 배열을 뒤집은 표)
-    private static let idAt: [[Int]] = {
-        var grid = Array(repeating: Array(repeating: 0, count: KeyLayout.columns), count: KeyLayout.rows)
-        for id in 0..<KeyLayout.rows * KeyLayout.columns {
-            if let p = KeyLayout.position(ofKeyID: id) { grid[p.row - 1][p.column - 1] = id }
-        }
-        return grid
-    }()
+    /// 드래그 중 상태: 시작 칸, ⌘로 시작했는지(기존 선택에 더함), 시작 때의 선택, 시작 칸을 벗어났는지
+    @State private var drag: DragState?
+
+    private struct DragState {
+        var start: Int
+        var additive: Bool
+        var base: Set<Int>
+        var moved = false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -25,17 +27,45 @@ struct KeyGridView: View {
                 ForEach(0..<KeyLayout.rows, id: \.self) { r in
                     GridRow {
                         ForEach(0..<KeyLayout.columns, id: \.self) { c in
-                            let id = Self.idAt[r][c]
+                            let id = KeyGridGeometry.idAt[r][c]
                             KeyCellView(info: model.cell(id), keyId: id,
-                                        selected: model.selectedKey == id, found: model.foundKey == id)
-                                .onTapGesture { model.select(id) }
+                                        selected: model.selectedKeys.contains(id), found: model.foundKey == id)
                         }
                     }
                 }
             }
-            Text("키패드의 키를 누르면 해당 칸이 선택됩니다")
+            .gesture(selectionGesture)
+            Text("키패드의 키를 누르면 해당 칸이 선택됩니다 · ⌘-클릭 또는 드래그로 여러 칸 선택")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+extension KeyGridView {
+    /// 클릭 = 한 칸, ⌘-클릭 = 추가·제거, 드래그 = 사각형 범위(⌘로 시작하면 기존 선택에 더함).
+    fileprivate var selectionGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .onChanged { value in
+                let start = KeyGridGeometry.keyId(atX: value.startLocation.x, y: value.startLocation.y)
+                let current = KeyGridGeometry.keyId(atX: value.location.x, y: value.location.y)
+                var state = drag ?? DragState(start: start, additive: NSEvent.modifierFlags.contains(.command),
+                                              base: model.selectedKeys)
+                if current != state.start { state.moved = true }
+                drag = state
+                if state.moved {
+                    let rect = KeyGridGeometry.rectangle(from: state.start, to: current)
+                    model.setSelection(state.additive ? state.base.union(rect) : rect)
+                }
+            }
+            .onEnded { _ in
+                defer { drag = nil }
+                guard let state = drag, !state.moved else { return }
+                if state.additive {
+                    model.setSelection(KeyGridGeometry.toggled(state.base, state.start))
+                } else {
+                    model.select(state.start)
+                }
+            }
     }
 }
 

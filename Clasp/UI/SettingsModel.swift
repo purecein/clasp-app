@@ -17,7 +17,16 @@ final class SettingsModel {
     @ObservationIgnored let catalog = AppCatalog()
 
     private(set) var draft: SettingsDraft?
-    private(set) var selectedKey: Int? = 0
+    /// 선택한 칸들(항상 1칸 이상). 1칸이면 키 하나 편집, 2칸 이상이면 일괄 지정 패널(D8)
+    private(set) var selectedKeys: Set<Int> = [0]
+    /// 키 하나 편집 중인 키(선택이 1칸일 때)
+    var selectedKey: Int? { selectedKeys.count == 1 ? selectedKeys.first : nil }
+    var isMultiSelect: Bool { selectedKeys.count > 1 }
+    /// 일괄 지정 패널의 입력(nil = 바꾸지 않음). 선택이 바뀌거나 적용·취소하면 비운다.
+    var bulkApp: AppRef?
+    var bulkColorText: String?
+    /// Q2 확인을 기다리는 일괄 적용(바꾸기 → 동작 지우고 적용, 취소 → 아무것도 안 함)
+    private(set) var pendingBulk: BulkPlan?
     /// 키 찾기로 방금 눌린 칸(잠깐 초록 점선, 화면 설계 5절)
     private(set) var foundKey: Int?
     var edit: KeyEdit? {
@@ -85,7 +94,7 @@ final class SettingsModel {
             installedCache = [:]
             refreshInstalled()
             saveMessage = nil
-            select(selectedKey ?? 0)
+            reloadSelection()
         }
         Logger.ui.info("설정 창 열림(키 찾기 켬)")
     }
@@ -103,6 +112,7 @@ final class SettingsModel {
         coordinator.onKeyFound = nil
         draft = nil
         edit = nil
+        clearBulkInput()
         foundTask?.cancel()
         foundKey = nil
         Logger.ui.info("설정 창 닫힘(키 찾기 끔)")
@@ -110,11 +120,34 @@ final class SettingsModel {
 
     // MARK: 선택
 
+    /// 한 칸 선택(일반 클릭, 키 찾기). 여러 칸 선택은 해제된다.
     func select(_ keyId: Int) {
         guard (0..<KeyLayout.rows * KeyLayout.columns).contains(keyId) else { return }
-        selectedKey = keyId
+        setSelection([keyId])
+    }
+
+    /// 여러 칸 선택(⌘-클릭, 드래그). 비면 무시, 1칸이면 키 하나 편집.
+    func setSelection(_ keys: Set<Int>) {
+        let valid = keys.filter { (0..<KeyLayout.rows * KeyLayout.columns).contains($0) }
+        guard !valid.isEmpty, !(valid == selectedKeys && valid.count > 1 && edit == nil) else { return }
+        selectedKeys = valid
+        clearBulkInput()
+        reloadEdit()
+    }
+
+    func toggleSelection(_ keyId: Int) {
+        setSelection(KeyGridGeometry.toggled(selectedKeys, keyId))
+    }
+
+    private func reloadSelection() { setSelection(selectedKeys) }
+
+    private func reloadEdit() {
         loadingEdit = true
-        edit = KeyEdit(keyId: keyId, device: draft?.work)
+        if let id = selectedKey {
+            edit = KeyEdit(keyId: id, device: draft?.work)
+        } else {
+            edit = nil
+        }
         loadingEdit = false
     }
 
@@ -167,7 +200,58 @@ final class SettingsModel {
     func deleteBinding() {
         guard let keyId = edit?.keyId else { return }
         draft?.deleteBinding(forKey: keyId)
-        select(keyId)  // 이름은 draft에 남아 있으므로 그대로 다시 읽는다
+        reloadEdit()  // 이름은 draft에 남아 있으므로 그대로 다시 읽는다
+    }
+
+    // MARK: 일괄 지정 (D8, Q2, Q4)
+
+    private var selectedList: [Int] { selectedKeys.sorted() }
+
+    private func clearBulkInput() {
+        bulkApp = nil
+        bulkColorText = nil
+        pendingBulk = nil
+    }
+
+    var bulkAppValue: BulkValue<AppRef> { draft?.work.bulkApp(forKeys: selectedList) ?? .unset }
+    var bulkColorValue: BulkValue<String> { draft?.work.bulkColor(forKeys: selectedList) ?? .unset }
+
+    /// 입력한 색(HEX가 틀리면 nil)
+    var bulkColor: RGB? { bulkColorText.flatMap { HexColor.parse($0) } }
+
+    /// 색 입력이 있는데 HEX가 틀림
+    var bulkColorInvalid: Bool { bulkColorText != nil && bulkColor == nil }
+
+    var bulkInput: BulkInput { BulkInput(app: bulkApp, color: bulkColor) }
+
+    var bulkPlan: BulkPlan? { draft?.work.bulkPlan(keys: selectedList, input: bulkInput) }
+
+    var canApplyBulk: Bool { isMultiSelect && !bulkInput.isEmpty && !bulkColorInvalid && pendingBulk == nil }
+
+    /// "선택한 키에 적용". 동작이 지워질 키가 있으면 확인(Q2)을 먼저 묻는다. 확인 전에는 draft가 바뀌지 않는다.
+    func applyBulk() {
+        guard canApplyBulk, let plan = bulkPlan else { return }
+        if plan.clearKeys.isEmpty {
+            commitBulk(clearActions: false)
+        } else {
+            pendingBulk = plan
+        }
+    }
+
+    func confirmPendingBulk() {
+        guard pendingBulk != nil else { return }
+        commitBulk(clearActions: true)
+    }
+
+    func cancelPendingBulk() { pendingBulk = nil }
+
+    private func commitBulk(clearActions: Bool) {
+        let input = bulkInput
+        pendingBulk = nil
+        draft?.applyBulk(keys: selectedList, input: input, clearActions: clearActions)
+        refreshInstalled()
+        clearBulkInput()
+        Logger.ui.info("일괄 지정 적용(draft): 키 \(self.selectedKeys.count)개")
     }
 
     // MARK: 저장·취소 (Q4)
@@ -198,7 +282,8 @@ final class SettingsModel {
     func cancel() {
         draft?.revert()
         saveMessage = nil
-        if let k = selectedKey { select(k) }
+        clearBulkInput()
+        reloadEdit()
     }
 
     // MARK: 칸

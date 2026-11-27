@@ -58,6 +58,38 @@ nonisolated struct SettingsDraft: Sendable, Equatable {
         }
     }
 
+    /// 일괄 적용(D8, Q4: draft에만). 규칙:
+    /// - 앱 지정: 바인딩이 없는 키는 새 바인딩(동작 미지정, 색 = 입력 색 또는 D5 기본 색 규칙). 다른 앱으로 바뀌는 키는
+    ///   clearActions가 true일 때 동작을 지운다(Q2, 호출자가 확인을 받은 뒤). 같은 앱이면 동작·저장된 앱 이름 그대로.
+    /// - 색 지정: 바인딩이 있는 키의 색만 바꾼다. 앱 없이 색만 넣을 때 바인딩이 없는 키는 건너뛴다.
+    /// - 지정하지 않은 항목은 키별 원래 값을 유지한다. 키 이름은 건드리지 않는다(D9).
+    mutating func applyBulk(keys: [Int], input: BulkInput, clearActions: Bool) {
+        for k in keys.sorted() {
+            if let existing = work.binding(forKeyID: k) {
+                var b = existing
+                if let app = input.app {
+                    if b.app.bundleId != app.bundleId {
+                        if clearActions { b.action = nil }
+                        b.app = app
+                    }
+                }
+                if let color = input.color { b.ledColor = color }
+                setBinding(b)
+            } else if let app = input.app {
+                let color = input.color ?? LEDPalette.defaultColor(forApp: app.bundleId, existing: work.bindings)
+                setBinding(KeyBinding(keyId: k, app: app, action: nil, ledColor: color))
+            }
+        }
+    }
+
+    private mutating func setBinding(_ binding: KeyBinding) {
+        if let i = work.bindings.firstIndex(where: { $0.keyId == binding.keyId }) {
+            work.bindings[i] = binding
+        } else {
+            work.bindings.append(binding)
+        }
+    }
+
     /// "바인딩 삭제"(D9): 바인딩만 지우고 keys 이름은 남긴다.
     mutating func deleteBinding(forKey keyId: Int) {
         work.bindings.removeAll { $0.keyId == keyId }
