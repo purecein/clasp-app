@@ -130,18 +130,6 @@ nonisolated struct ClaspConfig: Sendable, Equatable {
         guard let id = activeDeviceId else { return nil }
         return devices.first { $0.id == id }
     }
-
-    /// 장치 항목을 추가하거나(같은 id가 있으면) id/driver/match만 바꾸고 activeDeviceId로 지정한다.
-    /// 기존 항목의 keys, bindings는 그대로 둔다.
-    mutating func setActive(id: String, driver: String, match: DeviceIdentity) {
-        if let index = devices.firstIndex(where: { $0.id == id }) {
-            devices[index].driver = driver
-            devices[index].match = match
-        } else {
-            devices.append(DeviceConfig(id: id, driver: driver, match: match))
-        }
-        activeDeviceId = id
-    }
 }
 
 // MARK: - JSON 변환

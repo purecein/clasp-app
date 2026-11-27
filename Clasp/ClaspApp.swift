@@ -4,6 +4,8 @@
 //
 
 import AppKit
+import ClaspDevice
+import OSLog
 import SwiftUI
 
 /// 종료 시 24키 LED를 끄기 위해(D6) 종료를 잠시 미룬다. willTerminate 뒤에는 비동기 쓰기가 끝나기 전에 프로세스가 끝난다.
@@ -38,6 +40,22 @@ final class ClaspAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// 첫 실행(D11, 7장 "선택된 장치 없음"): 선택된 장치가 없으면 시작할 때 설정 창을 연다. 설정 창은 장치 선택 화면부터 보인다.
+/// 메뉴바 아이콘(label)은 시작할 때 만들어지므로 여기서 연다. 메뉴 내용은 메뉴를 열기 전에는 만들어지지 않는다.
+struct FirstRunSettingsOpener: ViewModifier {
+    let keypad: KeypadInputModel
+    @Environment(\.openSettings) private var openSettings
+
+    func body(content: Content) -> some View {
+        content.task {
+            guard keypad.coordinator.activeDevice == nil else { return }
+            Logger.ui.info("선택된 장치 없음: 설정 창을 장치 선택 화면으로 엶")
+            openSettings()
+            NSApp.activate()
+        }
+    }
+}
+
 @main
 struct ClaspApp: App {
     @NSApplicationDelegateAdaptor(ClaspAppDelegate.self) private var appDelegate
@@ -48,12 +66,15 @@ struct ClaspApp: App {
 #endif
 
     var body: some Scene {
-        MenuBarExtra("Clasp", systemImage: keypad.coordinator.paused ? "pause.circle" : "keyboard") {
+        MenuBarExtra {
 #if DEBUG
             MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator, dev: dev)
 #else
             MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator)
 #endif
+        } label: {
+            Label("Clasp", systemImage: keypad.coordinator.paused ? "pause.circle" : "keyboard")
+                .modifier(FirstRunSettingsOpener(keypad: keypad))
         }
         .menuBarExtraStyle(.menu)
 

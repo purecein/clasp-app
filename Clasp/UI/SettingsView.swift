@@ -14,11 +14,12 @@ extension Color {
 }
 
 /// 설정 창 — 키 편집(설계 8.2, 화면 설계 3·5·8·9절).
-/// 상단(장치·자리만 있는 버튼) / 좌측 6×4 격자 / 우측 키 하나 편집 / 하단 저장 영역.
+/// 상단(장치 표시·장치 관리…·자리만 있는 버튼) / 좌측 6×4 격자 / 우측 키 하나 편집 / 하단 저장 영역.
 struct SettingsView: View {
     let keypad: KeypadInputModel
     let accessibility: AccessibilityPermission
     @State private var model: SettingsModel
+    @State private var chooser: DeviceChooserModel
 
     /// 격자 6행(84) + 행 간격 5×8 + 안내 문구·간격(약 28) + 위아래 여백 32 에 여유. 창은 이 값으로 열리고,
     /// 화면이 낮으면 창이 줄어들 수 있으며 그때는 격자·편집 영역이 스크롤된다.
@@ -33,12 +34,30 @@ struct SettingsView: View {
     init(keypad: KeypadInputModel, accessibility: AccessibilityPermission) {
         self.keypad = keypad
         self.accessibility = accessibility
-        _model = State(initialValue: SettingsModel(coordinator: keypad.coordinator))
+        let settings = SettingsModel(coordinator: keypad.coordinator)
+        _model = State(initialValue: settings)
+        _chooser = State(initialValue: DeviceChooserModel(keypad: keypad, settings: settings))
     }
 
     var body: some View {
         VStack(spacing: 0) {
             if !accessibility.isTrusted { permissionBanner }
+            if model.showsDeviceChooser {
+                DeviceChooserView(model: chooser)
+            } else {
+                editorBody
+            }
+        }
+        .frame(minWidth: 960, idealWidth: 960)
+        .background(SettingsWindowTracker(model: model, onShown: { accessibility.refresh() }))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            accessibility.refresh()  // 폴링하지 않고 앱이 활성화될 때(시스템 설정에서 돌아올 때)만 다시 확인
+        }
+    }
+
+    /// 키 편집 화면(상단 / 격자 / 편집 / 하단)
+    private var editorBody: some View {
+        VStack(spacing: 0) {
             topBar
             Divider()
             HStack(alignment: .top, spacing: 0) {
@@ -50,7 +69,7 @@ struct SettingsView: View {
                 .frame(width: 600)
                 Divider()
                 if model.draft == nil {
-                    Text(keypad.coordinator.activeDevice == nil ? "선택된 장치가 없어 키를 편집할 수 없습니다" : "불러오는 중…")
+                    Text("불러오는 중…")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -67,11 +86,6 @@ struct SettingsView: View {
             .frame(minHeight: Self.minBodyHeight, idealHeight: Self.idealBodyHeight)
             Divider()
             bottomBar
-        }
-        .frame(minWidth: 960, idealWidth: 960)
-        .background(SettingsWindowTracker(model: model, onShown: { accessibility.refresh() }))
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            accessibility.refresh()  // 폴링하지 않고 앱이 활성화될 때(시스템 설정에서 돌아올 때)만 다시 확인
         }
     }
 
@@ -94,15 +108,20 @@ struct SettingsView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             Text("키 배치").font(.title3.bold())
-            HStack(spacing: 6) {
-                Circle().fill(keypad.connectionState == .ready ? Color.green : Color.gray).frame(width: 8, height: 8)
-                Text("\(model.deviceTitle) · \(keypad.connectionState == .ready ? "연결됨" : keypad.stateText(keypad.connectionState))")
-                    .font(.callout)
+            // 장치 표시를 누르면 장치 선택 화면(D11)
+            Button { model.openDeviceChooser() } label: {
+                HStack(spacing: 6) {
+                    Circle().fill(keypad.connectionState == .ready ? Color.green : Color.gray).frame(width: 8, height: 8)
+                    Text("\(model.deviceTitle) · \(keypad.connectionState == .ready ? "연결됨" : keypad.stateText(keypad.connectionState))")
+                        .font(.callout)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
             }
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
-            // 자리만(P7c 장치 관리, P7e 앱 플러그인, P7d 일반)
-            Button("장치 관리…") {}.disabled(true).help("P7c에서 제공")
+            .buttonStyle(.plain)
+            .help("장치 선택 화면 열기")
+            Button("장치 관리…") { model.openDeviceChooser() }
+            // 자리만(P7e 앱 플러그인, P7d 일반)
             Button("앱 플러그인…") {}.disabled(true).help("P7e에서 제공")
             Button("일반…") {}.disabled(true).help("P7d에서 제공")
             Spacer()

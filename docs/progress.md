@@ -668,11 +668,31 @@ ad21184
 - 다른 장치로 바꿀 때 이전 장치(연결돼 있으면)의 LED: D6(종료 시)과 같이 24키에 000000을 쓴 뒤(Save 없음) 연결을 닫고, 새 장치를 연결해 전체 동기화한다
 
 ### 한 일
+- 장치 선택 화면(설정 창 안, 화면 설계 2절): 좌측 "사용할 장치" 제목·설명, "인식된 장치" 목록(D11 기본 필터, "모든 HID 장치 보기" 토글, 행 = 제품명 / 제조사 · VID · PID / "사용 중" 배지, 기본 필터 안내). 우측 "선택한 장치"(제품명, 제조사, VID / PID, 시리얼 번호("없음 (보고하지 않음)" 또는 값), 인터페이스 "키보드 0x01/0x06 · 벤더 0xFF00/0x01"), 드라이버(SayoDevice 6x4F 하나, VID 0x8089/PID 0x0008이면 자동 제안 + "VID/PID가 6x4F와 같아 자동으로 제안됨", 다르면 "선택 안 함"에서 직접 고름), 응답 확인("다시 확인" + 결과, 실패 시 경고 문구 두 줄), 안내 문구 3줄. 하단 "취소"(선택된 장치가 있을 때만) / "이 장치 사용". 같은 식별 정보 2대 이상이면 경고(7장). 선택한 장치가 연결돼 있지 않으면 목록 위에 경고.
+- 응답 확인 채널: 고른 장치의 벤더 인터페이스에만 F11 제품명 요청. 활성 드라이버가 같은 인터페이스를 이미 열고 있으면(IOHIDDevice 입력 콜백이 하나뿐이라 두 번 열면 서로 덮어씀) 그 채널로 요청을 다시 보낸다(`SayoDevice6x4F.confirmResponse`). 그 외에는 임시 채널을 열어 요청 1건을 보내고 곧바로 닫는다(`SayoDevice6x4F.probeResponse`). 장치·드라이버를 고르면 자동으로 확인하고, 다른 것을 고르면 이전 결과는 버린다. 목록의 다른 장치에는 아무것도 보내지 않는다. 열기 실패(0xe00002c5 포함)·응답 없음은 경고로 표시.
+- 응답 실패 시 "이 장치 사용"을 누르면 "그래도 사용 / 취소" 시트로 한 번 더 묻는다(7장).
+- 여는 곳: 설정 창 상단 장치 표시(버튼)와 "장치 관리…"(활성화). 선택된 장치가 없으면(activeDeviceId 없음 또는 장치 항목 없음) 키 편집 대신 항상 장치 선택 화면. 첫 실행: 메뉴바 아이콘(label) 뷰의 `.task`에서 선택된 장치가 없으면 `openSettings()`로 설정 창을 연다(메뉴 내용은 메뉴를 열기 전에는 만들어지지 않아 label에 둠).
+- 같은 장치 판단과 새 항목(`DeviceSelection`, 순수): 기존 devices[].match와 대조(`DeviceIdentity.matches`: 시리얼 저장돼 있으면 VID+PID+시리얼, 없으면 VID+PID+제품명). 일치하면 그 항목을 activeDeviceId로(match·keys·bindings는 그대로, driver만 맞춤), 없으면 새 항목(id = "dev-N", N은 1부터 안 쓴 가장 작은 정수(읽지 못해 제외한 항목의 id도 피함), driver, match = 선택 장치의 식별 정보, keys/bindings 빈 배열). 이미 사용 중인 같은 장치·같은 드라이버면 전환하지 않음(응답 없음·열기 실패로 멈춰 있던 연결만 다시 시도).
+- 전환 순서(`KeypadInputModel.useDevice`): ① 저장 선택 반영(BindingStore 원자적 저장, Q4 예외: 버튼으로 바로 실행; 저장 실패면 아무것도 바꾸지 않고 화면에 이유) → ② 이전 드라이버 onKeyEvent 해제 → ③ 이전 장치가 ready면 24키 000000(Save 없음; 연속 3건 실패하면 중단) → ④ 연결 닫기(드라이버 해제) → ⑤ Coordinator·LED 바인딩을 새 장치 것으로 → ⑥ `DeviceCatalog.match` 교체(EventSuppressor 대상 ID가 새 장치의 A·B 이벤트 서비스로 바뀜) → ⑦ 새 장치 연결(6.5) → 전체 LED 동기화 24키(일시 정지 중이면 끈 채, Q3). 전환 뒤 설정 창 편집본(draft)을 새 장치로 다시 만든다.
+- 저장 안 한 키 편집(draft)이 있을 때 장치가 바뀌는 선택이면 먼저 저장 / 저장 안 함 / 취소로 묻는다(Q4, 기존 `askBeforeLeaving`).
+- P3 임시 코드 제거: `KeypadInputModel.pickDefaultDeviceIfNeeded`(VID/PID로 dev-1 자동 저장)와 호출, `Coordinator.selectDevice`(임시 장치 선택 저장), `ClaspConfig.setActive`, SettingsView의 "선택된 장치가 없어 키를 편집할 수 없습니다" 문구, 상단의 자리 버튼 "P7c에서 제공" 도움말. 기존 config.json(dev-1, 시리얼 포함 match)은 `applyStoredSelection`으로 그대로 동작.
+- 파일: 신규 ClaspDevice/{DriverCatalog, DeviceListing}.swift, Clasp/Domain/{DeviceSelection, KeypadInputModel+DeviceSelection}.swift, Clasp/UI/{DeviceChooserModel, DeviceChooserView}.swift, ClaspTests/DeviceSelectionTests.swift(7개), ClaspDeviceTests/DeviceListingTests.swift(5개). 수정 ClaspDevice/SayoDevice6x4F/SayoDevice6x4F.swift(confirmResponse·probeResponse), Clasp/{ClaspApp, Coordinator/Coordinator, Coordinator/LEDSynchronizer(turnOffAndDetach), Domain/BindingStore(setActive 삭제), Domain/KeypadInputModel, UI/SettingsModel, UI/SettingsView, UI/DeviceDiagnosticsMenu(주석)}.swift. 삭제된 파일 없음.
 
 ### 설계와 달라진 점
+- 없음. 설계 8.4·D11·7장 그대로. 한 번에 장치 1대만 쓰는 점, 응답 확인이 선택한 장치에만 가는 점 모두 유지.
+- 선택 사항으로 정한 것: 화면이 열릴 때 사용 중인 장치만 미리 골라 둔다(그 외 장치는 사용자가 누르기 전에는 고르지 않으므로 확인 요청도 가지 않는다). 장치·드라이버가 정해지면 "다시 확인"을 누르지 않아도 한 번 자동으로 확인한다.
 
 ### 사용자 확인 필요 항목
+- 장치 선택 화면 모양(화면 설계 2절과 대조), 상단 장치 표시·"장치 관리…"로 열고 "취소"로 돌아오기.
+- 응답 실패 경고와 "그래도 사용" 확인: 6x4F가 아닌 장치(예: Magic Keyboard)를 목록에서 고르고 드라이버를 직접 "SayoDevice 6x4F"로 고르면 확인 요청이 가고 실패 경고가 나온다(실제로 시험하지 않음: 다른 장치에 요청을 보내지 않으려고 이 환경에서는 하지 않았다).
+- 장치를 바꿀 때 이전 장치 LED가 꺼지고 새 장치가 동기화되는지: 이 환경에는 6x4F 한 대뿐이라 두 장치 사이 전환은 실제로 못 해 봤다(코드와 로그 경로로만 확인한 것은 같은 장치 선택 시 "전환하지 않음", 설정이 비었을 때 새 항목 만들기와 연결·LED 동기화).
+- 저장 안 한 키 편집이 있을 때 장치 선택 → 저장/저장 안 함/취소 시트.
 
 ### 다음 단계로 넘길 것
+- DeviceDiagnosticsMenu·DevMenu는 P7e에서 정리(이번에는 주석만 바꿈).
+- 일시 정지 중 장치 전환의 LED(Q3)는 코드 경로(LEDSynchronizer paused)로만 확인.
 
 ### 검증 결과
+- 빌드·테스트 성공(DeviceSelectionTests 7, DeviceListingTests 5 추가), Swift 6 경고 없음.
+- 실행 확인(2026-11-27, Debug 빌드): (a) 기존 config.json 그대로 실행: 저장된 선택 장치 dev-1 로드 → 6x4F 연결, 응답 확인됨, LED 24/24 읽음, 전체 동기화 24키 성공. (b) config.json을 치우고 실행: "선택된 장치 없음: 설정 창을 장치 선택 화면으로 엶" 후 설정 창이 장치 선택 화면으로 뜸(후보 2개: Magic Keyboard, SayoDevice 6x4F). 6x4F 선택 → 드라이버 자동 제안, 임시 채널로 응답 확인됨(IOHIDDeviceOpen → 응답 → 채널 닫음), 시리얼 보고함(0379D034…) → "이 장치 사용" → devices에 dev-1 새 항목(driver sayodevice-6x4f, match 시리얼 포함, keys/bindings 빈 배열) 저장 → 연결·전체 동기화 성공 → 키 편집 화면으로 전환. "장치 관리…"로 다시 열면 "사용 중" 배지, 활성 드라이버 채널로 응답 확인됨, 같은 장치 "이 장치 사용"은 "전환하지 않음". 
+- config.json은 시작 전에 백업(/tmp/clasp-bak/config.json)했다가 실행 확인 뒤 원래 경로로 복원. SHA-256 a39ecb58ebf4f36aa33a632efe8ff672c1610cc8464e72820699ad8af26e68f7이 작업 전·복원 후 같음(테스트 실행 뒤에도 같음). 실행한 Clasp는 종료함(종료 AppleScript가 먹지 않아 kill로 끝냈으므로 키 LED는 꺼진 채이고 Clasp를 다시 실행하면 동기화된다). Xcode 디버거에 붙은 이전 Clasp 프로세스(PID 8606)는 그대로 남아 있다(이전 단계부터).

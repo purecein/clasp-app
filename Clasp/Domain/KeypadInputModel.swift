@@ -24,7 +24,7 @@ struct LEDTestColor: Identifiable, Hashable {
     ]
 }
 
-/// P3 임시 모델: 장치 목록(DeviceCatalog)·선택 장치 연결(SayoDevice6x4F)·입력 차단 상태를 메뉴에 노출한다.
+/// 장치 모델: 장치 목록(DeviceCatalog)·선택 장치 연결(SayoDevice6x4F)·입력 차단 상태를 메뉴·설정 창에 노출한다. 장치 선택·전환은 KeypadInputModel+DeviceSelection.swift(P7c).
 /// 메뉴가 열릴 때(NSMenu 추적 시작)와 장치 변화 때만 상태를 갱신한다. 폴링 없음(N2).
 @MainActor
 @Observable
@@ -49,19 +49,25 @@ final class KeypadInputModel {
     private(set) var deviceSummary = "선택된 장치 없음"
     private(set) var ledSummary = ""
     private(set) var ledTestResult = "아직 실행 안 함"
+    /// 인식된 모든 HID 장치 묶음(장치 선택 화면용, D11). 기본 필터는 화면이 DeviceListing으로 건다.
+    private(set) var allDevices: [PhysicalDevice] = []
+    /// 현재 선택 장치(연결돼 있을 때)의 묶음 기준
+    private(set) var selectedDeviceKey: GroupKey?
+    /// 장치 전환 중(이전 장치 끄기 → 새 장치 연결)
+    var deviceSwitching = false
 
     /// LED 시험 입력(메뉴 Picker)
     var ledTestKeyID = 20
     var ledTestColor = LEDTestColor.all[0]
 
-    @ObservationIgnored private let transport: HIDTransport
-    @ObservationIgnored private let catalog: DeviceCatalog
+    @ObservationIgnored let transport: HIDTransport
+    @ObservationIgnored let catalog: DeviceCatalog
     @ObservationIgnored private let suppressor: EventSuppressor
-    @ObservationIgnored private var driver: SayoDevice6x4F?
+    @ObservationIgnored var driver: SayoDevice6x4F?
     /// 키 이벤트 처리, LED 동기화, 설정 파일, 일시 정지(P6a)
     let coordinator = Coordinator()
     @ObservationIgnored private var connectCount = 0
-    @ObservationIgnored private var isShutDown = false
+    @ObservationIgnored var isShutDown = false
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
 
@@ -211,27 +217,12 @@ final class KeypadInputModel {
     }
 
     private func catalogDidChange() {
-        pickDefaultDeviceIfNeeded()
         refresh()
         reconcileDriver()
     }
 
-    /// 임시: 선택된 장치가 없으면 VID/PID가 6x4F(0x8089/0x0008)인 장치를 골라 저장한다.
-    /// P7c에서 장치 선택 화면으로 바뀐다. 설정 파일을 읽지 못해 원본을 보호 중이면 저장하지 않는다.
-    private func pickDefaultDeviceIfNeeded() {
-        guard coordinator.canSaveConfig, coordinator.activeDevice == nil,
-              let device = catalog.devices.first(where: {
-                  $0.identity.vendorID == SayoDevice6x4F.vendorID && $0.identity.productID == SayoDevice6x4F.productID
-              })
-        else { return }
-        let stored = (id: "dev-1", driver: SayoDevice6x4F.driverID, match: device.identity)
-        guard coordinator.selectDevice(id: stored.id, driver: stored.driver, match: stored.match) else { return }
-        Logger.device.info("임시 선택 장치 저장 (P7c에서 장치 선택 화면으로 대체)")
-        catalog.match = stored.match
-    }
-
     /// 선택 장치의 벤더 인터페이스가 바뀌면 드라이버를 다시 만든다. 해제되면 연결을 닫고 ledState를 무효화한다.
-    private func reconcileDriver() {
+    func reconcileDriver() {
         let vendor = catalog.selected?.vendorInterface
         if let driver, driver.interfaceHandle != vendor?.handle {
             Logger.device.info("선택 장치 인터페이스가 바뀌거나 해제됨: 드라이버 연결 종료")
@@ -277,7 +268,7 @@ final class KeypadInputModel {
         }
     }
 
-    private func refresh() {
+    func refresh() {
         ids = catalog.idStore.ids
         status = suppressor.status
         isAccessibilityTrusted = AXIsProcessTrusted()
@@ -286,6 +277,8 @@ final class KeypadInputModel {
         hasStoredSelection = catalog.match != nil
         selectedConnected = catalog.selected != nil
         duplicateCount = catalog.resolution.matchCount
+        if allDevices != catalog.devices { allDevices = catalog.devices }
+        if selectedDeviceKey != catalog.selected?.key { selectedDeviceKey = catalog.selected?.key }
         connectionState = driver?.state ?? .disconnected
         writeWarning = driver?.writeWarning
         ledSummary = coordinator.ledSummary

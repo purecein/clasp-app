@@ -70,14 +70,21 @@ final class Coordinator {
     var activeDevice: DeviceConfig? { config.activeDevice }
     var canSaveConfig: Bool { canSave }
 
-    /// 임시 장치 선택을 저장한다(P7c 전). 저장하지 못하면 false.
-    func selectDevice(id: String, driver: String, match: DeviceIdentity) -> Bool {
-        var next = config
-        next.setActive(id: id, driver: driver, match: match)
+    /// 장치 선택(D11)을 저장한다. Q4 예외: 장치 선택 화면의 버튼으로 바로 실행한다. 저장하지 못하면 false(config 그대로).
+    /// LED 바인딩은 바꾸지 않는다: 이전 장치를 끈 뒤 `activateActiveDeviceBindings()`로 바꾼다.
+    func saveDeviceSelection(_ next: ClaspConfig) -> Bool {
         guard persist(next) else { return false }
-        ledSync.updateBindings(next.activeDevice?.bindings.map(\.ledBinding) ?? [])
+        Logger.device.info("장치 선택 저장 activeDeviceId=\(next.activeDeviceId ?? "-", privacy: .public) 장치 \(next.devices.count, privacy: .public)개")
         return true
     }
+
+    /// 활성 장치의 바인딩을 LED 동기화에 반영한다(장치 전환 때). 연결된 드라이버가 없으면 바인딩만 바꾼다.
+    func activateActiveDeviceBindings() {
+        ledSync.updateBindings(config.activeDevice?.bindings.map(\.ledBinding) ?? [])
+    }
+
+    /// 장치 전환: 이전 장치(연결돼 있으면)의 24키를 000000으로 쓴 뒤(Save 없음) LED 동기화를 떼어 낸다. 사용자 결정(P7c).
+    func turnOffAndDetachForSwitch() async { await ledSync.turnOffAndDetach() }
 
     private func persist(_ next: ClaspConfig) -> Bool {
         guard canSave else {

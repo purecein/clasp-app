@@ -43,6 +43,9 @@ final class SettingsModel {
     private(set) var saveMessage: String?
     private(set) var installedCache: [String: Bool] = [:]
 
+    /// 장치 선택 화면을 직접 연 상태("장치 관리…", 상단 장치 표시). 선택된 장치가 없으면 이 값과 관계없이 장치 선택 화면이다(D11 첫 실행, 7장).
+    private(set) var deviceChooserRequested = false
+
     /// 종료 요청(applicationShouldTerminate)에서 draft를 물어보기 위한 접근점
     static weak var current: SettingsModel?
     @ObservationIgnored weak var window: NSWindow?
@@ -82,6 +85,30 @@ final class SettingsModel {
         askBeforeLeaving(in: window, leave: done)
     }
 
+    // MARK: 장치 선택 화면 (D11, 8.4)
+
+    var showsDeviceChooser: Bool { deviceChooserRequested || coordinator.activeDevice == nil }
+    /// 선택된 장치가 있어야 키 편집 화면으로 돌아갈 수 있다.
+    var canCloseDeviceChooser: Bool { coordinator.activeDevice != nil }
+
+    func openDeviceChooser() { deviceChooserRequested = true }
+    func closeDeviceChooser() { deviceChooserRequested = false }
+
+    /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 편집 화면으로 돌아간다.
+    /// (전환 전에 저장·버리기는 Q4대로 이미 물었으므로 이전 편집본은 남아 있지 않다.)
+    func deviceSwitched() {
+        deviceChooserRequested = false
+        edit = nil
+        clearBulkInput()
+        draft = SettingsDraft(config: coordinator.config)
+        installedCache = [:]
+        refreshInstalled()
+        saveMessage = nil
+        selectedKeys = [0]
+        reloadEdit()
+        Logger.ui.info("설정 창: 장치 전환 뒤 편집본을 새 장치로 다시 만듦")
+    }
+
     // MARK: 창 열림·닫힘 (Q5)
 
     /// 창이 실제로 보이게 됐을 때(처음 열림, 다시 열림, 최소화 해제). draft는 없을 때만 새로 만든다.
@@ -112,6 +139,7 @@ final class SettingsModel {
         coordinator.onKeyFound = nil
         draft = nil
         edit = nil
+        deviceChooserRequested = false
         clearBulkInput()
         foundTask?.cancel()
         foundKey = nil

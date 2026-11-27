@@ -129,6 +129,55 @@ public final class SayoDevice6x4F: KeypadDevice {
         Logger.device.info("연결 완료 LED 읽음 \(self.ledFrames.count, privacy: .public)/\(self.keyCount, privacy: .public) 실패 \(self.ledReadFailures, privacy: .public) \(self.channelStats, privacy: .public)")
     }
 
+    /// 장치 선택 화면의 응답 확인(D11, F11) 결과.
+    public enum ResponseCheck: Sendable, Equatable {
+        /// 제품명 응답이 왔다
+        case confirmed
+        /// 열었으나 응답이 없거나 제품명이 다르다
+        case noResponse
+        /// 채널을 열지 못했다(0xe00002c5면 Karabiner 안내, 7장)
+        case openFailed(code: Int32)
+        /// 이 드라이버가 연결 중이라 지금은 확인할 수 없다
+        case busy
+    }
+
+    /// 채널이 열려 있는가(연결 중·응답 없음·준비됨). 열려 있으면 `confirmResponse`, 아니면 `probeResponse`를 쓴다.
+    public var hasOpenChannel: Bool { channel != nil }
+
+    /// 이미 열린 이 드라이버의 채널로 제품명 요청을 다시 보낸다(같은 인터페이스를 두 번 열지 않는다).
+
+    public func confirmResponse() async -> ResponseCheck {
+        guard let channel else { return .noResponse }
+        if state == .connecting { return .busy }
+        return await Self.requestProductName(on: channel)
+    }
+
+    /// 아직 어떤 드라이버도 열지 않은 인터페이스에 제품명 요청을 한 번 보내고 채널을 닫는다(응답 확인 전용).
+    /// 같은 인터페이스를 쓰는 드라이버가 이미 있으면 호출하지 않는다(IOHIDDevice 입력 콜백이 하나뿐이라 서로 덮어쓴다).
+    public static func probeResponse(transport: HIDTransport, interface: HIDInterface) async -> ResponseCheck {
+        switch transport.openChannel(for: interface) {
+        case .failure(.openFailed(let code)): return .openFailed(code: code)
+        case .failure: return .openFailed(code: -1)
+        case .success(let channel):
+            defer { channel.close() }
+            return await requestProductName(on: channel)
+        }
+    }
+
+    private static func requestProductName(on channel: HIDChannel) async -> ResponseCheck {
+        let name = expectedProductName
+        do {
+            let response = try await channel.serial { io in
+                try await io.request(FrameCodec.productNameRequest, expecting: ResponseMatch.productName(name))
+            }
+            Logger.device.info("응답 확인됨(장치 선택, 제품명 \(name, privacy: .public)) 응답 \(hexString(response), privacy: .public)")
+            return .confirmed
+        } catch {
+            Logger.device.warning("응답 확인 실패(장치 선택, 제품명 요청): \(String(describing: error), privacy: .public)")
+            return .noResponse
+        }
+    }
+
     public func disconnect() {
         channel?.onUnsolicited = nil
         channel?.close()

@@ -64,7 +64,7 @@ final class LEDSynchronizer {
         pendingApps = []
     }
 
-    /// 설정 파일의 바인딩이 바뀌었을 때(P7 저장 시 호출 예정). 장치가 있으면 전체 동기화.
+    /// 설정 파일의 바인딩이 바뀌었을 때(저장, 장치 전환). 장치가 있으면 전체 동기화.
     func updateBindings(_ bindings: [LEDBinding]) {
         self.bindings = bindings
         if driver != nil { requestAll(reason: "바인딩 변경") }
@@ -140,6 +140,30 @@ final class LEDSynchronizer {
             Logger.led.info("동기화 결과: \(self.lastResult, privacy: .public)")
             onChange?()
         }
+    }
+
+    /// 장치 전환(P7c 사용자 결정): 이 드라이버에 더 쓰지 않도록 떼어 내고, 쓰기 루프가 끝나길 기다린 뒤 24키에 000000을 쓴다(D6과 같이 Save 없음).
+    /// 장치가 응답하지 않으면 연속 3건 실패에서 멈춘다(전환이 오래 걸리지 않게). 이 뒤에 새 드라이버를 attach한다.
+    func turnOffAndDetach() async {
+        guard let driver else { return }
+        detach()
+        await loopTask?.value
+        guard driver.state == .ready else { return }
+        Logger.led.info("장치 전환: 이전 장치 24키 끔")
+        var failedInRow = 0
+        var failed = 0
+        for key in 0..<keyCount {
+            do {
+                try await driver.setLED(keyID: key, color: .off)
+                failedInRow = 0
+            } catch {
+                failed += 1
+                failedInRow += 1
+                Logger.led.error("전환 끄기 실패 keyID=\(key, privacy: .public): \(String(describing: error), privacy: .public)")
+                if failedInRow >= 3 { break }
+            }
+        }
+        Logger.led.info("장치 전환: 끄기 끝 실패 \(failed, privacy: .public)개")
     }
 
     /// 종료 시 24키 끔(D6, Save 없음). 쓰기 루프를 멈추고 끝나길 기다린 뒤, 24키 모두에 000000을 쓴다.

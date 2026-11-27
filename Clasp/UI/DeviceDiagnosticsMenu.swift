@@ -6,7 +6,7 @@
 import ClaspDevice
 import SwiftUI
 
-/// 장치 진단 메뉴(개발용, P3). 장치 선택 화면(P7c)이 오면 정리된다.
+/// 장치 진단 메뉴(개발용, P3). 장치 선택은 설정 창의 장치 선택 화면(P7c)이 맡는다. 이 메뉴는 DevMenu와 함께 P7e에서 정리한다.
 struct DeviceDiagnosticsMenu: View {
     @Bindable var model: KeypadInputModel
 
