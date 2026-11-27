@@ -744,3 +744,4 @@ ad21184
 - Release 바이너리 문자열 검사(grep -a): "LED 시험", "메뉴 구조 덤프", "키 누름 표시 미리보기", "진단 로그", "손쉬운 사용 권한 요청", "장치 정보", "개발", ClaspCaptureP3, previewPressHud 모두 0건. Debug 빌드에는 모두 있음. "시스템 설정 열기", "손쉬운 사용 권한 필요"는 Release에도 있음
 - 실행 확인(Debug, System Events로 조작): 메뉴 항목 = 장치 줄, 입력 차단 줄, 키 누름 표시, 일시 정지, 개발, 설정…, Clasp 종료. 일반 화면에서 키 누름 표시·일시 정지 이어가기 토글 즉시 config.json 반영(로그 "키 누름 표시 끔/켬", "일시 정지 이어가기 끔"), 메뉴 바로가기 값과 연동(메뉴에서 켜면 화면 토글 1). 로그인 항목 상태 읽음(notFound 표시, 등록하지 않음). 시작 로그 예: `권한 상태(시작): AXIsProcessTrusted=true IOHIDCheckAccess(ListenEvent)=0 CGPreflightListenEventAccess=true` → `이벤트 탭 시작` → `이벤트 탭 시도 결과(시작): active`. 권한 없음 경로는 실행 확인 못 함(순수 함수 테스트만)
 - config.json 백업 후 복원, SHA-256 a39ecb58...68f7 작업 전·후 같음. 실행한 Clasp는 "Clasp 종료" 메뉴로 종료(PID 지정 확인)
+- 2026-11-27 P7d-review-1: 통과(7ac47c6). 차단·주요 없음. 메인 세션이 Release 바이너리 심볼로 개발 메뉴 제거 확인. 경미 3건(권한 허용 직후 감지 한계, Release 권한 프롬프트 없음, 로그인 항목 notFound)은 사용자 확인 1·4에서 본다
