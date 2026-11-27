@@ -44,12 +44,17 @@ struct SettingsView: View {
             if !accessibility.isTrusted { permissionBanner }
             if model.showsDeviceChooser {
                 DeviceChooserView(model: chooser)
+            } else if model.showsGeneral {
+                GeneralSettingsView(coordinator: keypad.coordinator, settings: model)
             } else {
                 editorBody
             }
         }
         .frame(minWidth: 960, idealWidth: 960)
-        .background(SettingsWindowTracker(model: model, onShown: { accessibility.refresh() }))
+        .background(SettingsWindowTracker(model: model, onShown: {
+            accessibility.refresh()
+            keypad.recheckPermissions(trigger: "설정 창 표시")
+        }))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             accessibility.refresh()  // 폴링하지 않고 앱이 활성화될 때(시스템 설정에서 돌아올 때)만 다시 확인
         }
@@ -95,11 +100,7 @@ struct SettingsView: View {
             Text("손쉬운 사용 권한이 없어 동작 실행과 원래 키 입력 차단이 되지 않습니다")
                 .font(.callout)
             Spacer()
-            Button("시스템 설정 열기") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
+            Button("시스템 설정 열기") { AccessibilityPermission.openSystemSettings() }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(Color.orange.opacity(0.18))
@@ -121,9 +122,9 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .help("장치 선택 화면 열기")
             Button("장치 관리…") { model.openDeviceChooser() }
-            // 자리만(P7e 앱 플러그인, P7d 일반)
+            // 앱 플러그인은 자리만(P7e)
             Button("앱 플러그인…") {}.disabled(true).help("P7e에서 제공")
-            Button("일반…") {}.disabled(true).help("P7d에서 제공")
+            Button("일반…") { model.openGeneral() }
             Spacer()
         }
         .buttonStyle(.link)

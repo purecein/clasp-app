@@ -94,10 +94,19 @@ final class SettingsModel {
     func openDeviceChooser() { deviceChooserRequested = true }
     func closeDeviceChooser() { deviceChooserRequested = false }
 
+    // MARK: 일반 화면 (8.6)
+
+    /// 일반 화면 요청. 장치 선택 화면이 우선한다(선택된 장치가 없으면 그쪽을 먼저 본다).
+    var generalRequested = false
+    var showsGeneral: Bool { generalRequested && !showsDeviceChooser }
+    func openGeneral() { generalRequested = true }
+    func closeGeneral() { generalRequested = false }
+
     /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 편집 화면으로 돌아간다.
     /// (전환 전에 저장·버리기는 Q4대로 이미 물었으므로 이전 편집본은 남아 있지 않다.)
     func deviceSwitched() {
         deviceChooserRequested = false
+        generalRequested = false
         edit = nil
         clearBulkInput()
         draft = SettingsDraft(config: coordinator.config)
@@ -140,6 +149,7 @@ final class SettingsModel {
         draft = nil
         edit = nil
         deviceChooserRequested = false
+        generalRequested = false
         clearBulkInput()
         foundTask?.cancel()
         foundKey = nil

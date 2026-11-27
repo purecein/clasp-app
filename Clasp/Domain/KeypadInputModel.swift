@@ -34,9 +34,9 @@ final class KeypadInputModel {
     private(set) var isAccessibilityTrusted = AXIsProcessTrusted()
     private(set) var unknownSenderCount = 0
 
-    /// 입력 차단 요청 상태. 기본 켬(D1-R1), 저장하지 않는다.
+    /// 입력 차단 요청 상태. 기본 켬(D1-R1), 저장하지 않는다. Release에서는 바꿀 수 없어 항상 켬이다(끄는 토글은 DEBUG 개발 메뉴에만 있다).
     private(set) var blockingEnabled = true
-    /// 진단 로그. 기본 끔, 저장하지 않는다.
+    /// 진단 로그. 기본 끔, 저장하지 않는다(DEBUG 개발 메뉴에서만 켠다).
     private(set) var diagnosticsEnabled = false
 
     // 장치 상태(메뉴 표시용 스냅샷)
@@ -70,6 +70,9 @@ final class KeypadInputModel {
     @ObservationIgnored var isShutDown = false
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
+    /// 마지막으로 이벤트 탭 생성을 시도했을 때의 권한 상태(TapRetryPolicy: 권한 상태가 달라졌을 때만 다시 시도한다)
+    @ObservationIgnored private var lastTapAttempt: PermissionKey?
+    @ObservationIgnored private var lastLoggedStatus: EventSuppressor.Status?
 
     /// applicationShouldTerminate에서 종료 처리를 걸기 위한 접근점(P6 Coordinator로 대체).
     static weak var current: KeypadInputModel?
@@ -90,11 +93,20 @@ final class KeypadInputModel {
         logAccess(context: "시작")
         applyBlocking()
         refresh()
+        lastLoggedStatus = status
+        Logger.input.info("이벤트 탭 시도 결과(시작): \(String(describing: self.status), privacy: .public)")
 
         observations.append(Task { [weak self] in
             for await _ in NotificationCenter.default.notifications(named: NSMenu.didBeginTrackingNotification) {
                 guard let self else { return }
                 self.menuDidOpen()
+            }
+        })
+        // 권한 변화 감지(N2: 폴링 없음). 시스템 설정에서 허용하고 Clasp로 돌아와 앱이 활성화될 때 다시 확인한다.
+        observations.append(Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                guard let self else { return }
+                self.recheckPermissions(trigger: "앱 활성화")
             }
         })
         // 잠자기에서 깨어난 뒤: 장치가 다시 매칭되면 콜백 경로로 갱신되고, 이 알림은 이벤트 서비스 ID를 한 번 더 확인하는 안전망이다.
@@ -120,6 +132,7 @@ final class KeypadInputModel {
         if let terminateObserver { NotificationCenter.default.removeObserver(terminateObserver) }
     }
 
+#if DEBUG
     func setBlocking(_ enabled: Bool) {
         blockingEnabled = enabled
         Logger.ui.info("입력 차단 \(enabled ? "켬" : "끔", privacy: .public)")
@@ -132,7 +145,9 @@ final class KeypadInputModel {
         suppressor.diagnosticsEnabled = enabled
         Logger.ui.info("진단 로그 \(enabled ? "켬" : "끔", privacy: .public) (입력 차단이 꺼져 있으면 탭이 없어 키 로그도 없음)")
     }
+#endif
 
+#if DEBUG
     // MARK: 진단 메뉴 동작
 
     /// "장치 정보"를 device 로그에 남긴다(메뉴 표시와 같은 내용).
@@ -207,6 +222,8 @@ final class KeypadInputModel {
         refresh()
     }
 
+#endif
+
     // MARK: 장치 변화
 
     private func applyStoredSelection() {
@@ -217,7 +234,7 @@ final class KeypadInputModel {
     }
 
     private func catalogDidChange() {
-        refresh()
+        recheckPermissions(trigger: "장치 목록 변화")
         reconcileDriver()
     }
 
@@ -245,23 +262,41 @@ final class KeypadInputModel {
                 connectCount += 1
                 coordinator.deviceReady(driver, reason: connectCount == 1 ? "Clasp 시작 후 첫 연결" : "장치 연결(재연결)")
             }
+#if DEBUG
             if driver.state == .ready, ProcessInfo.processInfo.arguments.contains("-ClaspCaptureP3") {
                 await captureSequence(driver, withLEDWrite: true)
             }
+#endif
         }
     }
 
     /// 메뉴를 열 때: 권한·탭·장치 상태를 다시 확인한다. 권한이 나중에 허용됐다면 탭을 다시 만든다.
-    private func menuDidOpen() {
-        if blockingEnabled, suppressor.status != .active {
+    private func menuDidOpen() { recheckPermissions(trigger: "메뉴 열림") }
+
+    /// 권한 상태를 다시 읽고, 마지막 탭 생성 시도 때와 달라졌으면 이벤트 탭을 다시 만든다(설계 7장, 재실행 없이).
+    /// 호출 시점은 모두 이벤트다: 메뉴 열림, 앱 활성화, 설정 창 표시, 장치 목록 변화. 폴링하지 않는다(N2).
+    /// 권한이 없는 동안은 상태가 같으므로 탭 생성을 반복하지 않고 로그도 남지 않는다.
+    func recheckPermissions(trigger: String) {
+        guard lastTapAttempt != nil || !blockingEnabled else { refresh(); return }  // init의 첫 시도 전에는 하지 않는다
+        let current = permissionKey()
+        if TapRetryPolicy.shouldAttempt(blockingEnabled: blockingEnabled, status: suppressor.status,
+                                        current: current, lastAttempt: lastTapAttempt) {
+            logAccess(context: "다시 확인(\(trigger))")
             applyBlocking()
+            Logger.input.info("이벤트 탭 시도 결과(\(trigger, privacy: .public)): \(String(describing: self.suppressor.status), privacy: .public)")
         }
         refresh()
+    }
+
+    private func permissionKey() -> PermissionKey {
+        let access = InputAccess.snapshot()
+        return PermissionKey(accessibility: AXIsProcessTrusted(), iohidListenEvent: access.iohidListenEvent, cgPreflightListen: access.cgPreflightListen)
     }
 
     private func applyBlocking() {
         if blockingEnabled {
             suppressor.diagnosticsEnabled = diagnosticsEnabled
+            lastTapAttempt = permissionKey()
             suppressor.start()
         } else {
             suppressor.stop()
@@ -271,6 +306,10 @@ final class KeypadInputModel {
     func refresh() {
         ids = catalog.idStore.ids
         status = suppressor.status
+        if status != lastLoggedStatus {
+            if lastLoggedStatus != nil { Logger.input.info("입력 차단 상태 변경: \(String(describing: self.status), privacy: .public)") }
+            lastLoggedStatus = status
+        }
         isAccessibilityTrusted = AXIsProcessTrusted()
         unknownSenderCount = suppressor.unknownSenderCount
 
@@ -296,6 +335,20 @@ final class KeypadInputModel {
             lines.append(contentsOf: described.dropFirst())
         }
         deviceInfoLines = lines
+    }
+
+    /// 메뉴·아이콘이 읽는 상태 스냅샷(MenuBarStatus의 입력)
+    var menuBarInput: MenuBarInput {
+        MenuBarInput(
+            hasSelection: coordinator.activeDevice != nil,
+            deviceName: coordinator.activeDevice?.match.product,
+            deviceReady: connectionState == .ready,
+            accessibilityTrusted: isAccessibilityTrusted,
+            blocking: status,
+            paused: coordinator.paused,
+            writeWarning: writeWarning != nil,
+            configIssues: !coordinator.configIssues.isEmpty,
+            duplicateDevices: duplicateCount > 1)
     }
 
     func stateText(_ state: KeypadConnectionState) -> String {

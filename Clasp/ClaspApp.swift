@@ -73,7 +73,8 @@ struct ClaspApp: App {
             MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator)
 #endif
         } label: {
-            Label("Clasp", systemImage: keypad.coordinator.paused ? "pause.circle" : "keyboard")
+            let icon = MenuBarStatus.icon(keypad.menuBarInput)
+            Label(icon.accessibilityLabel, systemImage: icon.symbolName)
                 .modifier(FirstRunSettingsOpener(keypad: keypad))
         }
         .menuBarExtraStyle(.menu)

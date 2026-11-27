@@ -8,6 +8,8 @@ import ClaspDevice
 import OSLog
 import SwiftUI
 
+/// 메뉴바 메뉴(설계 8.1, 화면 설계 1절): 장치 이름·연결 상태, 입력 차단 상태, (경고), 키 누름 표시, 일시 정지/다시 시작, 설정…, 종료.
+/// 개발용 항목은 DEBUG 빌드의 "개발" 하위 메뉴에만 있다.
 struct MenuBarContent: View {
     let accessibility: AccessibilityPermission
     let keypad: KeypadInputModel
@@ -18,33 +20,31 @@ struct MenuBarContent: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        Text(accessibility.isTrusted ? "손쉬운 사용: 허용됨" : "손쉬운 사용: 허용 안 됨")
+        let input = keypad.menuBarInput
 
-        Button("손쉬운 사용 권한 요청") {
-            accessibility.request()
+        Text(MenuBarStatus.deviceLine(input))
+        if let sub = MenuBarStatus.deviceSubline(input) {
+            Text(sub)
         }
-        .disabled(accessibility.isTrusted)
-
-        Divider()
-
-        DeviceDiagnosticsMenu(model: keypad)
-
-        Divider()
-
-        Text(keypadText)
-        Text("A 장치 \(registryText(keypad.ids.a.device)) / 이벤트 \(listText(keypad.ids.a.eventServices))")
-        Text("B 장치 \(registryText(keypad.ids.b.device)) / 이벤트 \(listText(keypad.ids.b.eventServices))")
-        Text(blockingText)
-
-        Toggle("입력 차단", isOn: Binding(
-            get: { keypad.blockingEnabled },
-            set: { keypad.setBlocking($0) }
-        ))
-        Toggle("진단 로그", isOn: Binding(
-            get: { keypad.diagnosticsEnabled },
-            set: { keypad.setDiagnostics($0) }
-        ))
-        .help("입력 차단이 켜져 있을 때만 키 이벤트 로그가 남습니다")
+        if !input.accessibilityTrusted {
+            // 화면 설계 1절 C: 권한 안내와 시스템 설정으로 가는 동선
+            Text("손쉬운 사용 권한 필요")
+            Text("동작 실행·입력 차단이 안 됩니다")
+            Button("시스템 설정 열기…") { AccessibilityPermission.openSystemSettings() }
+        }
+        Text(MenuBarStatus.blockingLine(input))
+        if input.paused {
+            Text("일시 정지됨 (입력 차단 유지, LED 꺼짐)")
+        }
+        if keypad.duplicateCount > 1 {
+            Text("경고: 같은 식별 정보의 장치가 \(keypad.duplicateCount)대 연결됨(먼저 인식된 1대만 사용)")
+        }
+        if let warning = keypad.writeWarning {
+            Text("경고: \(warning)")
+        }
+        ForEach(Array(coordinator.configIssues.enumerated()), id: \.offset) { _, issue in
+            Text("경고: \(issue)")
+        }
 
         Divider()
 
@@ -62,7 +62,34 @@ struct MenuBarContent: View {
 #if DEBUG
         Divider()
 
-        DevMenu(model: dev, coordinator: coordinator)
+        Menu("개발") {
+            Text(accessibility.isTrusted ? "손쉬운 사용: 허용됨" : "손쉬운 사용: 허용 안 됨")
+            Button("손쉬운 사용 권한 요청") { accessibility.request() }
+                .disabled(accessibility.isTrusted)
+
+            Divider()
+
+            DeviceDiagnosticsMenu(model: keypad)
+
+            Divider()
+
+            Text(keypadText)
+            Text("A 장치 \(registryText(keypad.ids.a.device)) / 이벤트 \(listText(keypad.ids.a.eventServices))")
+            Text("B 장치 \(registryText(keypad.ids.b.device)) / 이벤트 \(listText(keypad.ids.b.eventServices))")
+            Toggle("입력 차단", isOn: Binding(
+                get: { keypad.blockingEnabled },
+                set: { keypad.setBlocking($0) }
+            ))
+            Toggle("진단 로그", isOn: Binding(
+                get: { keypad.diagnosticsEnabled },
+                set: { keypad.setDiagnostics($0) }
+            ))
+            .help("입력 차단이 켜져 있을 때만 키 이벤트 로그가 남습니다")
+
+            Divider()
+
+            DevMenu(model: dev, coordinator: coordinator)
+        }
 #endif
 
         Divider()
@@ -76,13 +103,14 @@ struct MenuBarContent: View {
 
         Divider()
 
-        Button("종료") {
+        Button("Clasp 종료") {
             Logger.ui.info("종료")
             NSApp.terminate(nil)
         }
         .keyboardShortcut("q")
     }
 
+#if DEBUG
     private var keypadText: String {
         keypad.ids.isEmpty ? "선택 장치의 이벤트 서비스: 찾지 못함" : "선택 장치의 이벤트 서비스: 찾음"
     }
@@ -94,16 +122,5 @@ struct MenuBarContent: View {
     private func listText(_ ids: [UInt64]) -> String {
         ids.isEmpty ? "-" : ids.map { registryText($0) }.joined(separator: ",")
     }
-
-    private var blockingText: String {
-        switch keypad.status {
-        case .active: "입력 차단: 동작 중"
-        case .off: "입력 차단: 꺼짐"
-        case .tapCreationFailed:
-            keypad.isAccessibilityTrusted
-                ? "입력 차단: 이벤트 탭 생성 실패"
-                : "입력 차단: 손쉬운 사용 권한 없음(탭 생성 실패)"
-        case .symbolsMissing: "입력 차단: 비공개 심볼 없음(꺼짐)"
-        }
-    }
+#endif
 }

@@ -129,6 +129,15 @@ final class Coordinator {
         if !value { hud.hideNow() }
     }
 
+    /// 다시 실행할 때 일시 정지 상태 이어가기(6.1 pause.keepOnRelaunch, 8.6). 바꾸는 즉시 저장한다. 저장 실패면 값이 그대로라 화면 토글이 되돌아간다.
+    func setKeepPauseOnRelaunch(_ value: Bool) {
+        guard config.pause.keepOnRelaunch != value else { return }
+        var next = config
+        next.pause.keepOnRelaunch = value
+        guard persist(next) else { return }
+        Logger.ui.info("일시 정지 이어가기 \(value ? "켬" : "끔", privacy: .public)")
+    }
+
     // MARK: 일시 정지 (Q3, 6.4, 8.1)
 
     func setPaused(_ value: Bool) {

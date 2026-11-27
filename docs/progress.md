@@ -712,6 +712,26 @@ ad21184
 321f27b
 
 ### 한 일
+- 일반 화면(GeneralSettingsView): 설정 창 "일반…" 활성화. 키 누름 표시(ui.pressHud)·로그인 시 실행·일시 정지 이어가기(pause.keepOnRelaunch). 저장 버튼 없이 즉시 반영·저장(Coordinator.setPressHudEnabled / 새 setKeepPauseOnRelaunch → persist). 메뉴바 "키 누름 표시"와 같은 config 값을 읽어 한쪽에서 바꾸면 다른 쪽도 바뀜
+- 로그인 시 실행(LoginItemModel): SMAppService.mainApp register/unregister, 설정 파일에 두지 않음, 앱이 스스로 등록하지 않음. 화면을 열 때 status 읽음. notRegistered/enabled/requiresApproval(로그인 항목 열기 버튼)/notFound 표시, 실패는 화면·ui 로그
+- 권한 흐름: KeypadInputModel.recheckPermissions(trigger:) — 트리거는 메뉴 열림·앱 활성화(didBecomeActive)·설정 창 표시·장치 목록 변화(모두 이벤트, 폴링 없음). 마지막 탭 생성 시도 때와 권한 상태(AXIsProcessTrusted, IOHIDCheckAccess(ListenEvent), CGPreflightListenEventAccess)가 달라졌을 때만 탭을 다시 만든다(TapRetryPolicy 순수 함수). 권한 없는 동안 반복·로그 반복 없음. 시작 시 권한 상태 로그 유지 + 탭 시도 결과 로그, 입력 차단 상태가 바뀔 때만 로그
+- 메뉴바 메뉴(8.1·화면 설계 1절): 장치 이름·연결 상태, 입력 차단 상태, (권한 없음이면 안내 2줄+"시스템 설정 열기…"), 일시 정지 안내, 경고 줄(중복 장치·쓰기 에코 경고·설정 파일 문제), 키 누름 표시, 일시 정지/다시 시작, 설정…, "Clasp 종료"
+- 아이콘 4상태(MenuBarStatus 순수 함수, 테스트): 우선순위 경고 > 일시 정지 > 장치 미연결 > 평상시. 경고 = 손쉬운 사용 권한 없음 / 탭 생성 실패·비공개 심볼 없음 / 쓰기 에코 실패 / 설정 파일 문제 / 같은 장치 2대 이상. 입력 차단을 DEBUG에서 일부러 끈 상태는 경고 아님. 심볼: keyboard / keyboard.badge.ellipsis / exclamationmark.triangle / pause.circle
+- 개발용 항목은 #if DEBUG "개발" 하위 메뉴로 이동(손쉬운 사용 요청, 장치 진단·LED 시험, 이벤트 서비스 ID, 입력 차단·진단 로그 토글, 키 누름 표시 미리보기, 메뉴 구조 덤프). KeypadInputModel의 진단 메소드·setBlocking·setDiagnostics·-ClaspCaptureP3, AccessibilityPermission.request도 DEBUG. Release에서는 blockingEnabled가 항상 true(D1-R1)
+
+### 설계와 달라진 점
+- 권한 변화 감지는 이벤트 기반(메뉴 열림·앱 활성화·설정 창 표시·장치 변화)만 쓴다. 문서화된 권한 변경 알림은 DocumentationSearch에서 찾지 못했다. 한계: 시스템 설정에서 허용한 직후에는 Clasp가 활성화되거나 메뉴를 열기 전에는 알 수 없다(그 사이 입력 차단 안 됨). 비공식 분산 알림(com.apple.accessibility.api)은 문서화되지 않았고 이 OS에서 오는지 확인하지 못해 쓰지 않았다. 이전과 달라진 점: 메뉴 열림에 더해 앱 활성화·설정 창 표시·장치 변화가 트리거이고, 권한 상태가 안 바뀌면 재시도하지 않는다
+- 메뉴에는 "시스템 설정 열기…"만 둠(화면 설계 C). 권한 프롬프트 요청은 DEBUG 개발 메뉴에만 남김. 한 번도 프롬프트가 뜬 적 없는 빌드는 시스템 설정 목록에 Clasp가 없을 수 있다([미확인], P0에서는 프롬프트로 허용함)
+- 메뉴 "종료" 문구를 화면 설계대로 "Clasp 종료"로 바꿈
+
+### 사용자 확인 필요 항목
+- 1. 로그인 시 실행 켜기: 일반 화면 토글을 켜고 상태가 "켜짐"(또는 승인 필요)으로 나오는지, 시스템 설정 > 일반 > 로그인 항목에 Clasp가 생기는지. 실측에서 등록 전 status가 notFound로 나왔다(Debug 빌드, DerivedData 경로). 이게 정상인지는 [미확인]이라 켠 결과를 보고 알려 주세요. 끄면 해제되는지도
+- 2. 키 누름 표시·일시 정지 이어가기 토글 후 재실행해도 유지되는지, 메뉴바 항목과 같은 값인지
+- 3. 손쉬운 사용 권한을 끈 상태로 실행: 아이콘이 경고 모양, 메뉴에 "손쉬운 사용 권한 필요", 설정 창 배너. 시스템 설정에서 허용한 뒤 Clasp를 클릭하거나 메뉴를 열면 재실행 없이 "입력 차단 동작 중"이 되는지(이 환경에서 권한을 끌 수 없어 실제로는 시험하지 않음)
+- 4. 입력 모니터링 권한이 필요한지(F13, 설계 5.4): 위 3의 상태에서 손쉬운 사용만 허용했을 때 탭이 만들어지는지, 입력 모니터링 요청 창이 따로 뜨는지(앱은 입력 모니터링을 요청하지 않는다)
+
+### 다음 단계로 넘길 것
+- 앱 플러그인 버튼은 자리만(P7e). 제안 ①②③은 P7e
 
 ### 설계와 달라진 점
 
@@ -720,3 +740,7 @@ ad21184
 ### 다음 단계로 넘길 것
 
 ### 검증 결과
+- 빌드·테스트 성공(MenuBarStatusTests 추가), Release 구성 빌드 성공, Swift 6 경고 없음
+- Release 바이너리 문자열 검사(grep -a): "LED 시험", "메뉴 구조 덤프", "키 누름 표시 미리보기", "진단 로그", "손쉬운 사용 권한 요청", "장치 정보", "개발", ClaspCaptureP3, previewPressHud 모두 0건. Debug 빌드에는 모두 있음. "시스템 설정 열기", "손쉬운 사용 권한 필요"는 Release에도 있음
+- 실행 확인(Debug, System Events로 조작): 메뉴 항목 = 장치 줄, 입력 차단 줄, 키 누름 표시, 일시 정지, 개발, 설정…, Clasp 종료. 일반 화면에서 키 누름 표시·일시 정지 이어가기 토글 즉시 config.json 반영(로그 "키 누름 표시 끔/켬", "일시 정지 이어가기 끔"), 메뉴 바로가기 값과 연동(메뉴에서 켜면 화면 토글 1). 로그인 항목 상태 읽음(notFound 표시, 등록하지 않음). 시작 로그 예: `권한 상태(시작): AXIsProcessTrusted=true IOHIDCheckAccess(ListenEvent)=0 CGPreflightListenEventAccess=true` → `이벤트 탭 시작` → `이벤트 탭 시도 결과(시작): active`. 권한 없음 경로는 실행 확인 못 함(순수 함수 테스트만)
+- config.json 백업 후 복원, SHA-256 a39ecb58...68f7 작업 전·후 같음. 실행한 Clasp는 "Clasp 종료" 메뉴로 종료(PID 지정 확인)

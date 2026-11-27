@@ -40,7 +40,15 @@ final class AccessibilityPermission {
         isTrusted = trusted
     }
 
-    /// 시스템 권한 요청 프롬프트를 띄운다.
+    /// 시스템 설정의 손쉬운 사용 화면을 연다(메뉴·설정 창 배너 공용).
+    static func openSystemSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+#if DEBUG
+    /// 시스템 권한 요청 프롬프트를 띄운다(개발 메뉴 전용).
     func request() {
         // kAXTrustedCheckOptionPrompt의 값. 전역 var라 Swift 6에서 직접 쓰지 않는다.
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
@@ -48,4 +56,5 @@ final class AccessibilityPermission {
         Logger.ui.info("손쉬운 사용 권한 요청, 현재 허용 여부: \(trusted, privacy: .public)")
         isTrusted = trusted
     }
+#endif
 }

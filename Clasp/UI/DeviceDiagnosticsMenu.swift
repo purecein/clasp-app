@@ -3,25 +3,17 @@
 //  Clasp
 //
 
+#if DEBUG
 import ClaspDevice
 import SwiftUI
 
-/// 장치 진단 메뉴(개발용, P3). 장치 선택은 설정 창의 장치 선택 화면(P7c)이 맡는다. 이 메뉴는 DevMenu와 함께 P7e에서 정리한다.
+/// 장치 진단 메뉴(개발용, DEBUG 한정). 장치 선택은 설정 창의 장치 선택 화면(P7c)이 맡는다. 경고 줄은 일반 메뉴(MenuBarContent)가 보여 준다.
 struct DeviceDiagnosticsMenu: View {
     @Bindable var model: KeypadInputModel
 
     var body: some View {
         Text(model.deviceSummary)
         Text(model.stateText(model.connectionState))
-        if model.duplicateCount > 1 {
-            Text("경고: 같은 식별 정보의 장치가 \(model.duplicateCount)대 연결됨(먼저 인식된 1대만 사용)")
-        }
-        if let warning = model.writeWarning {
-            Text("경고: \(warning)")
-        }
-        ForEach(Array(model.coordinator.configIssues.enumerated()), id: \.offset) { _, issue in
-            Text("경고: \(issue)")
-        }
 
         Text("LED: " + model.ledSummary)
 
@@ -54,3 +46,4 @@ struct DeviceDiagnosticsMenu: View {
             .disabled(model.connectionState != .ready)
     }
 }
+#endif

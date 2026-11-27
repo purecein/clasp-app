@@ -75,7 +75,7 @@ struct DevMenu: View {
     let coordinator: Coordinator
 
     var body: some View {
-        Menu("개발 (DEBUG)") {
+        Group {
             Text(model.lastResult)
             Menu("키 누름 표시 미리보기") {
                 Button("실행됨") { coordinator.previewPressHud(.executed) }
