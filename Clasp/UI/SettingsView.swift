@@ -20,6 +20,16 @@ struct SettingsView: View {
     let accessibility: AccessibilityPermission
     @State private var model: SettingsModel
 
+    /// 격자 6행(84) + 행 간격 5×8 + 안내 문구·간격(약 28) + 위아래 여백 32 에 여유. 창은 이 값으로 열리고,
+    /// 화면이 낮으면 창이 줄어들 수 있으며 그때는 격자·편집 영역이 스크롤된다.
+    static let idealBodyHeight: CGFloat = 6 * 84 + 5 * 8 + 28 + 32 + 8
+    /// 창 높이는 contentSize 방식이라 내용의 최소 높이로 정해진다. 그래서 최소 = 이상적 높이로 두어 상단·하단 바까지 항상 담고,
+    /// 화면이 낮아 안 들어가면(상단·하단 바·배너 여유 260pt를 뺀 높이) 그만큼으로 줄여 격자·편집 영역을 스크롤시킨다.
+    static var minBodyHeight: CGFloat {
+        let screen = NSScreen.main?.visibleFrame.height ?? 900
+        return min(idealBodyHeight, max(240, screen - 260))
+    }
+
     init(keypad: KeypadInputModel, accessibility: AccessibilityPermission) {
         self.keypad = keypad
         self.accessibility = accessibility
@@ -32,8 +42,12 @@ struct SettingsView: View {
             topBar
             Divider()
             HStack(alignment: .top, spacing: 0) {
-                KeyGridView(model: model)
-                    .padding(16)
+                // 격자: 화면이 낮아 창이 줄어들면 스크롤(상단·하단 바는 항상 보임)
+                ScrollView {
+                    KeyGridView(model: model)
+                        .padding(16)
+                }
+                .frame(width: 600)
                 Divider()
                 if model.draft == nil {
                     Text(keypad.coordinator.activeDevice == nil ? "선택된 장치가 없어 키를 편집할 수 없습니다" : "불러오는 중…")
@@ -44,10 +58,11 @@ struct SettingsView: View {
                         .frame(minWidth: 380, maxWidth: 420)
                 }
             }
+            .frame(minHeight: Self.minBodyHeight, idealHeight: Self.idealBodyHeight)
             Divider()
             bottomBar
         }
-        .frame(minWidth: 960, minHeight: 640)
+        .frame(minWidth: 960, idealWidth: 960)
         .background(SettingsWindowTracker(model: model, onShown: { accessibility.refresh() }))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             accessibility.refresh()  // 폴링하지 않고 앱이 활성화될 때(시스템 설정에서 돌아올 때)만 다시 확인

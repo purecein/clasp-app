@@ -60,5 +60,6 @@ struct ClaspApp: App {
         Settings {
             SettingsView(keypad: keypad, accessibility: accessibility)
         }
+        .windowResizability(.contentSize)
     }
 }
