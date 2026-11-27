@@ -745,3 +745,14 @@ ad21184
 - 실행 확인(Debug, System Events로 조작): 메뉴 항목 = 장치 줄, 입력 차단 줄, 키 누름 표시, 일시 정지, 개발, 설정…, Clasp 종료. 일반 화면에서 키 누름 표시·일시 정지 이어가기 토글 즉시 config.json 반영(로그 "키 누름 표시 끔/켬", "일시 정지 이어가기 끔"), 메뉴 바로가기 값과 연동(메뉴에서 켜면 화면 토글 1). 로그인 항목 상태 읽음(notFound 표시, 등록하지 않음). 시작 로그 예: `권한 상태(시작): AXIsProcessTrusted=true IOHIDCheckAccess(ListenEvent)=0 CGPreflightListenEventAccess=true` → `이벤트 탭 시작` → `이벤트 탭 시도 결과(시작): active`. 권한 없음 경로는 실행 확인 못 함(순수 함수 테스트만)
 - config.json 백업 후 복원, SHA-256 a39ecb58...68f7 작업 전·후 같음. 실행한 Clasp는 "Clasp 종료" 메뉴로 종료(PID 지정 확인)
 - 2026-11-27 P7d-review-1: 통과(7ac47c6). 차단·주요 없음. 메인 세션이 Release 바이너리 심볼로 개발 메뉴 제거 확인. 경미 3건(권한 허용 직후 감지 한계, Release 권한 프롬프트 없음, 로그인 항목 notFound)은 사용자 확인 1·4에서 본다
+
+### 사용자 확인 결과
+- 2026-11-27 사용자 확인 1~4 수행(사용자 보고 "모두 확인"). 이후 사용자가 "LED가 하나도 안 켜진다"고 알림 → 메인 세션 로그 분석:
+  - 확인 4에서 권한을 초기화한 뒤 시작(23:54:21): AXIsProcessTrusted=false, IOHIDCheckAccess(ListenEvent)=1(거부), CGPreflightListenEventAccess=false. 이벤트 탭 생성 실패
+  - 같은 시각 `IOHIDDeviceOpen 실패 0xe00002e2`(kIOReturnNotPermitted): 키패드 벤더 인터페이스(B)를 열지 못함 → LED 쓰기·키 리포트 수신 불가
+  - 23:54:45 메뉴를 열자 손쉬운 사용 true(입력 모니터링은 계속 1)로 이벤트 탭 active → 입력 차단은 재실행 없이 시작됨
+  - 이후 장치 열기를 다시 시도하지 않아 연결되지 않은 상태가 이어짐(일시 정지/해제 동기화도 쓸 장치 없음)
+  - 결론(F13 관련): 이벤트 탭(입력 차단)은 손쉬운 사용만으로 된다. 키패드 열기(IOHIDDeviceOpen, LED·키 리포트)에는 입력 모니터링 권한이 필요하다
+  - 현재 코드의 빈 곳: 입력 모니터링을 요청하지 않음(요청 창 없음), 0xe00002e2를 권한 문제로 안내하지 않음, 권한이 생겨도 장치 열기를 다시 시도하지 않음
+  - 참고: 장치가 연결돼도 지금 config.json 기준으로는 LED가 모두 꺼지는 것이 정상이다(Lightroom·Logic 미실행, Finder 키 8~11은 동작 없음)
+- 처리 방식은 설계 5.4 변경 사항이라 Chat 대화방에서 정한다(입력 모니터링 요청 여부, 권한 안내·아이콘 경고 포함, 권한이 생기면 다시 열기)
