@@ -2,7 +2,7 @@
 macOS 메뉴바 앱. SayoDevice 6x4F(24키 USB 키패드)의 키를 앱별 동작에 매핑하고, 키 LED로 대상 앱의 실행 여부를 보여 준다.
 
 ## 문서
-- docs/clasp-design.md: 설계 문서(기준). 결정은 4장 D1~D13, 8.8, 11장
+- docs/clasp-design.md: 설계 문서(기준). 결정은 4장 D1~D14, 8.8, 11장
 - docs/clasp-ui.html: 화면 설계
 - docs/clasp-preflight-report.md: 장치·프로토콜 사전 확인(프레임 바이트, 체크섬 근거)
 - docs/clasp-action-research.md: 앱별 동작 사전조사
