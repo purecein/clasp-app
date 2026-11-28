@@ -101,9 +101,19 @@ struct KeyCellView: View {
                         .font(.caption).foregroundStyle(kind == .noAction ? .secondary : .primary).lineLimit(1)
                 }
             }
-            RoundedRectangle(cornerRadius: 2)
-                .fill(tint ?? Color.clear)
-                .frame(width: 28, height: 4)
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(tint ?? Color.clear)
+                    .frame(width: 28, height: 4)
+                Spacer(minLength: 0)
+                // 효과 이름은 켜짐 유지가 아닐 때만(화면 설계 9절)
+                if let effect = info?.effect, effect != .steady {
+                    Text(effect.logName)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
         }
         .padding(8)
         .frame(width: 132, height: 84)

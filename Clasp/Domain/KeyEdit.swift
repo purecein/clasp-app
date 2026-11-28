@@ -90,13 +90,116 @@ nonisolated struct ActionEditor: Sendable, Equatable {
     }
 }
 
-/// 설정 창 우측의 키 하나 편집값(D9 이름, 대상 앱, LED 색, 동작). 바인딩은 앱을 고르면 생긴다.
+/// LED 효과 종류(화면 선택용, D14).
+nonisolated enum LEDEffectKind: String, CaseIterable, Sendable {
+    case steady
+    case blink
+    case pressFlash
+
+    var label: String {
+        switch self {
+        case .steady: "켜짐 유지"
+        case .blink: "계속 깜박임"
+        case .pressFlash: "누르면 반응"
+        }
+    }
+}
+
+/// LED 효과 편집값(D14, 화면 3-1절). `effect`는 저장할 값, 나머지 필드는 세부 화면 입력.
+/// `ActionEditor`와 같은 방식: 종류를 바꿨다 돌아와도 입력이 남는다.
+nonisolated struct LEDEffectEdit: Sendable, Equatable {
+    var kind: LEDEffectKind = .steady
+    var blinkSpeed: LEDEffectSpeed = .normal
+    var blinkOnMs: String = ""    // 직접 입력(ms). custom일 때만 쓴다
+    var blinkOffMs: String = ""
+    var flashShape: LEDEffectShape = .blinkOnce
+    var flashTrigger: LEDEffectTrigger = .pressLightUp
+    var flashSpeed: LEDEffectSpeed = .normal
+    var flashOnMs: String = ""
+
+    init() {}
+
+    /// 저장된 값에서 편집 화면으로(역매핑). custom이면 ms를 문자로, 프리셋이면 빈 문자.
+    /// fadeIn·fadeOut은 속도·켜짐 시간 설정이 화면에 없으므로 문자는 비운다.
+    init(effect: LEDEffect) {
+        switch effect {
+        case .steady:
+            kind = .steady
+        case .blink(let speed, let onMs, let offMs):
+            kind = .blink
+            blinkSpeed = speed
+            blinkOnMs = speed == .custom ? onMs.map(String.init) ?? "" : ""
+            blinkOffMs = speed == .custom ? offMs.map(String.init) ?? "" : ""
+        case .pressFlash(let shape, let trigger, let speed, let onMs):
+            kind = .pressFlash
+            flashShape = shape
+            flashTrigger = trigger
+            flashSpeed = shape.usesOnTime ? speed : .normal
+            flashOnMs = shape.usesOnTime && speed == .custom ? onMs.map(String.init) ?? "" : ""
+        }
+    }
+
+    /// 저장·미리보기에 쓸 값. custom인데 ms가 비어 있거나 양의 정수가 아니면 보통(50)으로 폴백해
+    /// 미리보기가 항상 가능하게 한다(저장은 `problem`이 막는다).
+    var effect: LEDEffect {
+        switch kind {
+        case .steady:
+            return .steady
+        case .blink:
+            if blinkSpeed == .custom {
+                guard let on = Self.positiveInt(blinkOnMs), let off = Self.positiveInt(blinkOffMs) else {
+                    return .blink(speed: .normal, onMs: nil, offMs: nil)
+                }
+                return .blink(speed: .custom, onMs: on, offMs: off)
+            }
+            return .blink(speed: blinkSpeed, onMs: nil, offMs: nil)
+        case .pressFlash:
+            // fadeIn·fadeOut은 속도 설정을 노출하지 않는다(속도 비트 값 미확정, D14) — 보통으로 고정.
+            guard flashShape.usesOnTime else {
+                return .pressFlash(shape: flashShape, trigger: flashTrigger, speed: .normal, onMs: nil)
+            }
+            if flashSpeed == .custom {
+                guard let on = Self.positiveInt(flashOnMs) else {
+                    return .pressFlash(shape: flashShape, trigger: flashTrigger, speed: .normal, onMs: nil)
+                }
+                return .pressFlash(shape: flashShape, trigger: flashTrigger, speed: .custom, onMs: on)
+            }
+            return .pressFlash(shape: flashShape, trigger: flashTrigger, speed: flashSpeed, onMs: nil)
+        }
+    }
+
+    /// 저장을 막아야 하는 입력 오류: custom인데 ms가 비어 있거나 양의 정수가 아니면.
+    var problem: String? {
+        switch kind {
+        case .steady:
+            return nil
+        case .blink:
+            guard blinkSpeed == .custom else { return nil }
+            if Self.positiveInt(blinkOnMs) == nil { return "켜짐 시간은 양의 정수(ms)여야 합니다" }
+            if Self.positiveInt(blinkOffMs) == nil { return "꺼짐 시간은 양의 정수(ms)여야 합니다" }
+            return nil
+        case .pressFlash:
+            guard flashShape.usesOnTime, flashSpeed == .custom else { return nil }
+            return Self.positiveInt(flashOnMs) == nil ? "켜짐 시간은 양의 정수(ms)여야 합니다" : nil
+        }
+    }
+
+    /// 앞뒤 공백을 뺀 양의 정수(ms). 빈 칸·숫자 아님·0·음수는 nil.
+    private static func positiveInt(_ text: String) -> Int? {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard let v = Int(t), v > 0 else { return nil }
+        return v
+    }
+}
+
+/// 설정 창 우측의 키 하나 편집값(D9 이름, 대상 앱, LED 색·효과, 동작). 바인딩은 앱을 고르면 생긴다.
 nonisolated struct KeyEdit: Sendable, Equatable {
     var keyId: Int
     var name: String
     var app: AppRef?
     /// HEX 입력 글자(# 허용)
     var colorText: String
+    var effect: LEDEffectEdit
     var action: ActionEditor
 
     init(keyId: Int, device: DeviceConfig?) {
@@ -105,6 +208,7 @@ nonisolated struct KeyEdit: Sendable, Equatable {
         let binding = device?.binding(forKeyID: keyId)
         app = binding?.app
         colorText = binding?.ledColor.hex ?? ""
+        effect = LEDEffectEdit(effect: binding?.ledEffect ?? .steady)
         action = ActionEditor(action: binding?.action)
     }
 
@@ -122,9 +226,11 @@ nonisolated struct KeyEdit: Sendable, Equatable {
 
     var colorValue: RGB? { HexColor.parse(colorText) }
 
-    /// 저장을 막는 입력 오류. 바인딩이 있을 때만 색을 검사한다.
+    /// 저장을 막는 입력 오류. 바인딩이 있을 때 색 → LED 효과 → 동작 순서로 검사한다.
     var blockingProblem: String? {
-        if app != nil, colorValue == nil { return "LED 색은 6자리 HEX(예: 00E5FF)여야 합니다" }
-        return app == nil ? nil : action.blockingProblem
+        guard app != nil else { return nil }
+        if colorValue == nil { return "LED 색은 6자리 HEX(예: 00E5FF)여야 합니다" }
+        if let problem = effect.problem { return problem }
+        return action.blockingProblem
     }
 }

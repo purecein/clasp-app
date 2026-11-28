@@ -8,7 +8,7 @@ import ClaspDevice
 import SwiftUI
 
 /// 우측 여러 키 일괄 지정 패널(설계 8.2 v0.25, D8). 키 하나와 같은 두 탭(동작 / LED).
-/// 동작 탭에는 대상 앱만, LED 탭에는 LED 색만 넣는다(이 단계; LED 효과 P7g·앱 열기 P7h 안 넣음). 키 이름(D9)·동작은 키마다 따로. "선택한 키에 적용".
+/// 동작 탭에는 대상 앱만, LED 탭에는 LED 색과 효과(D14)를 넣는다(앱 열기 P7h 안 넣음). 키 이름(D9)·동작은 키마다 따로. "선택한 키에 적용".
 struct BulkEditorView: View {
     @Bindable var model: SettingsModel
     @State private var pickerOpen = false
@@ -68,10 +68,11 @@ struct BulkEditorView: View {
         applyButton
     }
 
-    // MARK: LED 탭 — LED 색만 (LED 효과는 P7g)
+    // MARK: LED 탭 — LED 색과 효과 (D14)
 
     @ViewBuilder private var ledTab: some View {
         colorSection
+        effectSection
         applyButton
     }
 
@@ -179,7 +180,7 @@ struct BulkEditorView: View {
                 Spacer()
                 Button("장치에서 미리보기") { model.previewBulk() }
                     .disabled(!model.previewAvailability.isReady || model.bulkPreviewColor == nil)
-                    .help(model.previewAvailability.message ?? "고른 색을 선택한 키 중 가장 작은 번호 하나의 LED에 잠깐 켭니다(저장하지 않음)")
+                    .help(model.previewAvailability.message ?? "고른 색과 효과를 선택한 키 중 가장 작은 번호 하나의 LED에 잠깐 켭니다(저장하지 않음)")
             }
             if let message = model.previewAvailability.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
@@ -208,6 +209,97 @@ struct BulkEditorView: View {
         }
     }
 
+    // MARK: LED 효과 (D14, 세부 설정은 키 하나 편집과 같음)
+
+    private var effectSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("LED 효과").font(.subheadline.bold())
+            if model.bulkEffectValue == .mixed {
+                Text("여러 값").font(.caption).foregroundStyle(.secondary)
+            }
+            Picker("종류", selection: $model.bulkEffect.kind) {
+                ForEach(LEDEffectKind.allCases, id: \.self) { kind in
+                    Text(kind.label).tag(kind)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            switch model.bulkEffect.kind {
+            case .steady:
+                EmptyView()
+            case .blink:
+                speedPicker($model.bulkEffect.blinkSpeed, paired: true)
+                if model.bulkEffect.blinkSpeed == .custom {
+                    HStack(spacing: 12) {
+                        msField("켜짐", binding: $model.bulkEffect.blinkOnMs)
+                        msField("꺼짐", binding: $model.bulkEffect.blinkOffMs)
+                    }
+                }
+            case .pressFlash:
+                Picker("모양", selection: $model.bulkEffect.flashShape) {
+                    ForEach(Self.shapeOptions, id: \.self) { shape in
+                        Text(shape.label).tag(shape)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Picker("누를 때", selection: $model.bulkEffect.flashTrigger) {
+                    ForEach(Self.triggerOptions, id: \.self) { trigger in
+                        Text(trigger.label).tag(trigger)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                // fadeIn·fadeOut은 속도 설정을 노출하지 않는다(D14, 속도 비트 값 미확정)
+                if model.bulkEffect.flashShape.usesOnTime {
+                    speedPicker($model.bulkEffect.flashSpeed, paired: false)
+                    if model.bulkEffect.flashSpeed == .custom {
+                        HStack(spacing: 12) {
+                            msField("켜짐", binding: $model.bulkEffect.flashOnMs)
+                        }
+                    }
+                }
+            }
+            if let problem = model.bulkEffect.problem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+        }
+    }
+
+    private static let speedOptions: [LEDEffectSpeed] = [.fast, .normal, .slow, .custom]
+    private static let shapeOptions: [LEDEffectShape] = [.blinkOnce, .breathingOnce, .fadeIn, .fadeOut]
+    private static let triggerOptions: [LEDEffectTrigger] = [.pressLightUp, .pressFadeIn]
+
+    /// 속도 프리셋(키 하나 편집과 같은 문구). blink은 켜짐·꺼짐이 함께라 시간이 쌍으로 표기된다.
+    private static func speedLabel(_ speed: LEDEffectSpeed, paired: Bool) -> String {
+        switch speed {
+        case .fast: paired ? "빠르게 약 0.2/0.2초" : "빠르게 약 0.2초"
+        case .normal: paired ? "보통 약 0.4/0.4초(기본)" : "보통 약 0.4초(기본)"
+        case .slow: paired ? "느리게 약 0.8/0.8초" : "느리게 약 0.8초"
+        case .custom: "직접 입력"
+        }
+    }
+
+    private func speedPicker(_ selection: Binding<LEDEffectSpeed>, paired: Bool) -> some View {
+        Picker("속도", selection: selection) {
+            ForEach(Self.speedOptions, id: \.self) { speed in
+                Text(Self.speedLabel(speed, paired: paired)).tag(speed)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    private func msField(_ title: String, binding: Binding<String>) -> some View {
+        HStack(spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            TextField("0", text: binding)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 70)
+                .font(.system(.body, design: .monospaced))
+        }
+    }
+
     // MARK: 안내
 
     @ViewBuilder private var notes: some View {
@@ -220,7 +312,7 @@ struct BulkEditorView: View {
     private var rules: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("일괄 지정 규칙 (D8)").font(.caption.bold())
-            Text("• 동작 탭: 대상 앱 · LED 탭: 색")
+            Text("• 동작 탭: 대상 앱 · LED 탭: 색과 효과")
             Text("• 동작과 키 이름은 키마다 따로 지정합니다")
             Text("• 선택한 키의 값이 서로 다르면 \"여러 값\"으로 표시")
             Text("• 적용 후 \"저장\"을 눌러야 반영됩니다 (Q4)")
@@ -229,5 +321,26 @@ struct BulkEditorView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+    }
+}
+
+/// 화면 라벨(키 하나 편집과 같은 문구, D14)
+private extension LEDEffectShape {
+    var label: String {
+        switch self {
+        case .blinkOnce: "한 번 깜박"
+        case .breathingOnce: "한 번 숨쉬기"
+        case .fadeIn: "서서히 켜짐"
+        case .fadeOut: "서서히 꺼짐"
+        }
+    }
+}
+
+private extension LEDEffectTrigger {
+    var label: String {
+        switch self {
+        case .pressLightUp: "바로"
+        case .pressFadeIn: "서서히"
+        }
     }
 }

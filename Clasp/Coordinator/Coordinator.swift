@@ -181,11 +181,11 @@ final class Coordinator {
         LEDPreviewPolicy.availability(deviceAttached: ledDeviceAttached, paused: paused)
     }
 
-    /// 키 하나에 색을 켠다(Save 없음, 정해진 시간 뒤 목표로 복귀). 쓸 수 없으면 false.
+    /// 키 하나에 색(+효과, D14)을 켠다(Save 없음, 정해진 시간 뒤 목표로 복귀). 쓸 수 없으면 false.
     @discardableResult
-    func startLEDPreview(keyId: Int, color: RGB) -> Bool {
+    func startLEDPreview(keyId: Int, color: RGB, effect: LEDEffect? = nil) -> Bool {
         guard previewAvailability.isReady else { return false }
-        return ledSync.startPreview(keyId: keyId, color: color)
+        return ledSync.startPreview(keyId: keyId, color: color, effect: effect)
     }
 
     /// 진행 중 미리보기를 바로 되돌린다(설정 창 닫힘 등).

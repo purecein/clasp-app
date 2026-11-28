@@ -50,6 +50,7 @@ nonisolated struct SettingsDraft: Sendable, Equatable {
         var binding = existing ?? KeyBinding(keyId: edit.keyId, app: app, action: nil, ledColor: color)
         binding.app = app
         binding.ledColor = color
+        binding.ledEffect = edit.effect.effect
         binding.action = edit.action.action
         if let i = work.bindings.firstIndex(where: { $0.keyId == edit.keyId }) {
             work.bindings[i] = binding
@@ -62,6 +63,7 @@ nonisolated struct SettingsDraft: Sendable, Equatable {
     /// - 앱 지정: 바인딩이 없는 키는 새 바인딩(동작 미지정, 색 = 입력 색 또는 D5 기본 색 규칙). 다른 앱으로 바뀌는 키는
     ///   clearActions가 true일 때 동작을 지운다(Q2, 호출자가 확인을 받은 뒤). 같은 앱이면 동작·저장된 앱 이름 그대로.
     /// - 색 지정: 바인딩이 있는 키의 색만 바꾼다. 앱 없이 색만 넣을 때 바인딩이 없는 키는 건너뛴다.
+    /// - 효과 지정: 바인딩이 있는 키의 LED 효과만 바꾼다. 앱 없이 효과만 넣을 때 바인딩이 없는 키는 건너뛴다.
     /// - 지정하지 않은 항목은 키별 원래 값을 유지한다. 키 이름은 건드리지 않는다(D9).
     mutating func applyBulk(keys: [Int], input: BulkInput, clearActions: Bool) {
         for k in keys.sorted() {
@@ -74,10 +76,13 @@ nonisolated struct SettingsDraft: Sendable, Equatable {
                     }
                 }
                 if let color = input.color { b.ledColor = color }
+                if let effect = input.effect { b.ledEffect = effect }
                 setBinding(b)
             } else if let app = input.app {
                 let color = input.color ?? LEDPalette.defaultColor(forApp: app.bundleId, existing: work.bindings)
-                setBinding(KeyBinding(keyId: k, app: app, action: nil, ledColor: color))
+                var binding = KeyBinding(keyId: k, app: app, action: nil, ledColor: color)
+                if let effect = input.effect { binding.ledEffect = effect }
+                setBinding(binding)
             }
         }
     }
@@ -126,6 +131,8 @@ nonisolated struct CellInfo: Sendable, Equatable {
     var actionText: String?
     /// 설정한 LED 색(바인딩이 있을 때)
     var color: RGB?
+    /// 설정한 LED 효과(바인딩이 있을 때)
+    var effect: LEDEffect?
     var appRunning: Bool
     var appInstalled: Bool
     var ledOn: Bool
@@ -133,12 +140,12 @@ nonisolated struct CellInfo: Sendable, Equatable {
     static func make(keyId: Int, device: DeviceConfig, running: Set<String>, isInstalled: (String) -> Bool) -> CellInfo {
         let name = device.keyName(forKeyID: keyId)
         guard let b = device.binding(forKeyID: keyId) else {
-            return CellInfo(keyId: keyId, name: name, kind: .empty, appName: nil, actionText: nil, color: nil,
+            return CellInfo(keyId: keyId, name: name, kind: .empty, appName: nil, actionText: nil, color: nil, effect: nil,
                             appRunning: false, appInstalled: true, ledOn: false)
         }
         let isRunning = running.contains(b.app.bundleId)
         return CellInfo(keyId: keyId, name: name, kind: b.action == nil ? .noAction : .bound, appName: b.app.name,
-                        actionText: b.action?.summary, color: b.ledColor, appRunning: isRunning,
+                        actionText: b.action?.summary, color: b.ledColor, effect: b.ledEffect, appRunning: isRunning,
                         appInstalled: isRunning || isInstalled(b.app.bundleId), ledOn: b.action != nil && isRunning)
     }
 }

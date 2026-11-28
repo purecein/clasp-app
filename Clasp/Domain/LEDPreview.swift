@@ -6,16 +6,22 @@
 import ClaspDevice
 import Foundation
 
-/// LED 효과(D14)의 자리. P7f·P7g에서 blink, pressFlash를 더한다. 미리보기는 지금 steady(또는 nil)만 쓴다.
-nonisolated enum LEDEffect: String, Sendable, Equatable {
-    case steady
+/// LED 효과(D14) 이름. 로그·진단용(설계 화면 문자열은 UI가 만든다).
+extension LEDEffect {
+    var logName: String {
+        switch self {
+        case .steady: "켜짐 유지"
+        case .blink: "계속 깜박임"
+        case .pressFlash: "누르면 반응"
+        }
+    }
 }
 
 /// 장치에서 미리보기 중인 키(설계 6.2 ledPreview). 한 번에 한 키.
 nonisolated struct LEDPreview: Sendable, Equatable {
     var keyId: Int
     var color: RGB
-    /// P7g에서 사용. nil = steady
+    /// nil = steady
     var effect: LEDEffect?
     /// 복귀 시각(참고·표시용. 되돌리는 시점은 LEDSynchronizer의 타이머가 정한다)
     var until: Date

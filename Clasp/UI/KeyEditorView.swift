@@ -127,11 +127,93 @@ struct KeyEditorView: View {
         }
     }
 
-    // MARK: LED 탭 (지금 있는 색 설정만; LED 효과는 P7g)
+    // MARK: LED 탭 (색 + 효과, D14)
 
     @ViewBuilder private func ledTab(_ edit: KeyEdit) -> some View {
         colorSection(edit)
             .disabled(edit.app == nil)
+        effectSection(edit)
+            .disabled(edit.app == nil)
+    }
+
+    /// LED 효과 섹션(화면 3-1절). 고른 효과의 세부 설정을 보여 준다.
+    private func effectSection(_ edit: KeyEdit) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("LED 효과").font(.subheadline.bold())
+            Text("앱 실행 중일 때의 모양").font(.caption).foregroundStyle(.secondary)
+            Picker("LED 효과", selection: effectKindBinding) {
+                ForEach(LEDEffectKind.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            switch edit.effect.kind {
+            case .steady:
+                Text("세부 설정 없음 · 눌러도 변화 없음").font(.caption).foregroundStyle(.secondary)
+            case .blink:
+                speedPicker("속도", selection: field(\.effect.blinkSpeed, .normal), paired: true)
+                if edit.effect.blinkSpeed == .custom {
+                    msField("켜짐 시간 (ms)", \.effect.blinkOnMs)
+                    msField("꺼짐 시간 (ms)", \.effect.blinkOffMs)
+                }
+            case .pressFlash:
+                Picker("모양", selection: field(\.effect.flashShape, .blinkOnce)) {
+                    ForEach([LEDEffectShape.blinkOnce, .breathingOnce, .fadeIn, .fadeOut], id: \.self) {
+                        Text($0.label).tag($0)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Picker("누를 때", selection: field(\.effect.flashTrigger, .pressLightUp)) {
+                    ForEach([LEDEffectTrigger.pressLightUp, .pressFadeIn], id: \.self) {
+                        Text($0.label).tag($0)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                // fadeIn·fadeOut은 속도 비트 값이 미확정이라 속도 설정을 노출하지 않는다(D14)
+                if edit.effect.flashShape.usesOnTime {
+                    speedPicker("속도", selection: field(\.effect.flashSpeed, .normal), paired: false)
+                    if edit.effect.flashSpeed == .custom {
+                        msField("켜짐 시간 (ms)", \.effect.flashOnMs)
+                    }
+                }
+            }
+            if let problem = edit.effect.problem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// 속도 4칸(빠르게/보통/느리게/직접 입력). `paired`가 true면 켜짐·꺼짐 시간을 함께 표시한다.
+    private func speedPicker(_ title: String, selection: Binding<LEDEffectSpeed>, paired: Bool) -> some View {
+        Picker(title, selection: selection) {
+            ForEach([LEDEffectSpeed.fast, .normal, .slow, .custom], id: \.self) {
+                Text(speedLabel($0, paired: paired)).tag($0)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    /// 프리셋 라벨의 약 시간(8ms 단위: 25=약 0.2초, 50=약 0.4초, 100=약 0.8초).
+    private func speedLabel(_ speed: LEDEffectSpeed, paired: Bool) -> String {
+        switch speed {
+        case .fast: paired ? "빠르게 약 0.2/0.2초" : "빠르게 약 0.2초"
+        case .normal: paired ? "보통 약 0.4/0.4초(기본)" : "보통 약 0.4초(기본)"
+        case .slow: paired ? "느리게 약 0.8/0.8초" : "느리게 약 0.8초"
+        case .custom: "직접 입력"
+        }
+    }
+
+    private func msField(_ label: String, _ kp: WritableKeyPath<KeyEdit, String>) -> some View {
+        HStack {
+            Text(label)
+            TextField("ms", text: field(kp, ""))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 80)
+                .font(.system(.body, design: .monospaced))
+            Spacer()
+        }
     }
 
     // MARK: 바인딩 도우미
@@ -142,6 +224,10 @@ struct KeyEditorView: View {
 
     private var kindBinding: Binding<ActionKind> {
         Binding(get: { model.edit?.action.kind ?? .none }, set: { model.edit?.action.kind = $0 })
+    }
+
+    private var effectKindBinding: Binding<LEDEffectKind> {
+        Binding(get: { model.edit?.effect.kind ?? .steady }, set: { model.edit?.effect.kind = $0 })
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -220,7 +306,7 @@ struct KeyEditorView: View {
                 Spacer()
                 Button("장치에서 미리보기") { model.previewSingle() }
                     .disabled(!model.previewAvailability.isReady || edit.colorValue == nil)
-                    .help(model.previewAvailability.message ?? "고른 색을 이 키 LED에 잠깐 켭니다(저장하지 않음)")
+                    .help(model.previewAvailability.message ?? "고른 색과 효과를 이 키 LED에 잠깐 켭니다(저장하지 않음)")
             }
             if let message = model.previewAvailability.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
@@ -244,6 +330,27 @@ struct KeyEditorView: View {
                 .buttonStyle(.plain)
                 .help("\(c.name) \(c.hex)")
             }
+        }
+    }
+}
+
+/// LED 효과 세부 라벨(D14 표). ClaspDevice enum에 표시 이름이 없어 화면에서 쓴다.
+private extension LEDEffectShape {
+    var label: String {
+        switch self {
+        case .blinkOnce: "한 번 깜박"
+        case .breathingOnce: "한 번 숨쉬기"
+        case .fadeIn: "서서히 켜짐"
+        case .fadeOut: "서서히 꺼짐"
+        }
+    }
+}
+
+private extension LEDEffectTrigger {
+    var label: String {
+        switch self {
+        case .pressLightUp: "바로"
+        case .pressFadeIn: "서서히"
         }
     }
 }

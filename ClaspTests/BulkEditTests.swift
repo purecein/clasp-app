@@ -149,4 +149,86 @@ struct BulkEditTests {
         d.applyBulk(keys: [1, 2], input: BulkInput(app: AppRef(bundleId: "com.apple.logic10", name: "다른 이름"), color: nil), clearActions: false)
         #expect(!d.hasChanges)
     }
+
+    // MARK: LED 효과 (D14, D8)
+
+    @Test func bulkEffectSummarizesSameAndMixed() throws {
+        var d = try draft()
+        let blink = LEDEffect.blink(speed: .normal, onMs: nil, offMs: nil)
+        d.applyBulk(keys: [1, 2], input: BulkInput(app: nil, color: nil, effect: blink), clearActions: false)
+        #expect(d.work.bulkEffect(forKeys: [1, 2]) == .same(blink))
+        d.applyBulk(keys: [2], input: BulkInput(app: nil, color: nil, effect: .steady), clearActions: false)
+        #expect(d.work.bulkEffect(forKeys: [1, 2]) == .mixed)   // 서로 다르면 여러 값
+        #expect(d.work.bulkEffect(forKeys: [1, 5]) == .mixed)   // 바인딩 없는 키가 섞이면 여러 값
+        #expect(d.work.bulkEffect(forKeys: [5, 6]) == .unset)
+    }
+
+    @Test func effectOnlyAppliesToBoundKeysAndLeavesOthers() throws {
+        var d = try draft()
+        let effect = LEDEffect.blink(speed: .fast, onMs: nil, offMs: nil)
+        let before = d.work.binding(forKeyID: 2)?.ledEffect
+        let plan = d.work.bulkPlan(keys: [0, 1, 5], input: BulkInput(app: nil, color: nil, effect: effect))
+        #expect(plan.clearKeys.isEmpty)
+        #expect(plan.skippedKeys == [5])                        // 앱 없이 효과만 넣으면 바인딩 없는 키는 건너뜀
+        d.applyBulk(keys: [0, 1, 5], input: BulkInput(app: nil, color: nil, effect: effect), clearActions: false)
+        #expect(d.work.binding(forKeyID: 0)?.ledEffect == effect)
+        #expect(d.work.binding(forKeyID: 1)?.ledEffect == effect)
+        #expect(d.work.binding(forKeyID: 2)?.ledEffect == before)   // 범위 밖 키는 그대로
+        #expect(d.work.binding(forKeyID: 5) == nil)
+        #expect(d.work.binding(forKeyID: 0)?.app == lightroom)      // 앱·동작은 그대로
+        #expect(d.work.binding(forKeyID: 0)?.action != nil)
+    }
+
+    @Test func effectOnlyBulkChangesDraftAndSaves() throws {
+        var d = try draft()
+        let first = LEDEffect.pressFlash(shape: .breathingOnce, trigger: .pressLightUp, speed: .slow, onMs: nil)
+        let second = LEDEffect.pressFlash(shape: .blinkOnce, trigger: .pressFadeIn, speed: .fast, onMs: nil)
+        d.applyBulk(keys: [0, 1], input: BulkInput(app: nil, color: nil, effect: first), clearActions: false)
+        d.applyBulk(keys: [0, 1], input: BulkInput(app: nil, color: nil, effect: second), clearActions: false)
+        #expect(d.hasChanges)                                   // 효과만 바뀐 일괄 적용도 저장 가능한 변경
+        #expect(d.work.binding(forKeyID: 0)?.ledEffect == second)
+        #expect(d.work.binding(forKeyID: 1)?.ledEffect == second)
+        #expect(d.work.binding(forKeyID: 0)?.ledColor.hex == "00E5FF")   // 색은 그대로
+        #expect(d.work.binding(forKeyID: 1)?.ledColor.hex == "FF9A00")
+        d.revert()
+        #expect(!d.hasChanges)
+    }
+
+    @Test func appAndEffectOntoEmptyKeyCreatesBindingWithEffect() throws {
+        var d = try draft()
+        let effect = LEDEffect.blink(speed: .slow, onMs: nil, offMs: nil)
+        d.applyBulk(keys: [5], input: BulkInput(app: capture, color: nil, effect: effect), clearActions: false)
+        let b = try #require(d.work.binding(forKeyID: 5))
+        #expect(b.app == capture && b.action == nil)
+        #expect(b.ledEffect == effect)
+    }
+
+    @Test func q2ClearStillWorksWhenEffectChangesToo() throws {
+        var d = try draft()
+        let effect = LEDEffect.blink(speed: .normal, onMs: nil, offMs: nil)
+        let plan = d.work.bulkPlan(keys: [0, 1], input: BulkInput(app: logic, color: nil, effect: effect))
+        #expect(plan.clearKeys == [0])                          // Q2: 다른 앱 + 동작 있는 키 0만
+        #expect(plan.keysWithAction == 2)
+        d.applyBulk(keys: [0, 1], input: BulkInput(app: logic, color: nil, effect: effect), clearActions: true)
+        #expect(d.work.binding(forKeyID: 0)?.app == logic)
+        #expect(d.work.binding(forKeyID: 0)?.action == nil)     // 동작은 지워지고
+        #expect(d.work.binding(forKeyID: 0)?.ledEffect == effect)   // 효과는 적용
+        #expect(d.work.binding(forKeyID: 1)?.action != nil)     // 같은 앱 키의 동작은 유지
+        #expect(d.work.binding(forKeyID: 1)?.ledEffect == effect)
+    }
+
+    @Test func invalidCustomMsIsBlockingProblem() {
+        // SettingsModel.canApplyBulk가 bulkEffect.problem으로 적용을 막는 기준(2a LEDEffectEdit)
+        var edit = LEDEffectEdit()
+        edit.kind = .blink
+        edit.blinkSpeed = .custom
+        edit.blinkOnMs = ""
+        #expect(edit.problem != nil)
+        edit.blinkOnMs = "abc"
+        #expect(edit.problem != nil)
+        edit.blinkOnMs = "100"
+        edit.blinkOffMs = "200"
+        #expect(edit.problem == nil)
+        #expect(edit.effect == .blink(speed: .custom, onMs: 100, offMs: 200))
+    }
 }

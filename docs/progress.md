@@ -1809,3 +1809,37 @@ aae8fdd
 - **verifier 2라운드: 사용자 취소** — 1줄(아이콘 심볼 문자열) 변경에 전체 재검증은 불필요(사용자 판단, 2026-11-28).
 - **최종 판단(오케스트레이터): 통과** — 근거: implementer 빌드·테스트 보고 + 오케스트레이터 diff 실검증 + `square.grid.3x2` 심볼 존재 실증(위 1803줄). **경미 잔여 1건: `square.grid.3x2`의 GUI 시각 확인** — P7g 사용자 확인 시 부수 확인(없으면 P7s 잔여 이슈로 재기록).
 - **커밋 + 태그 `P7s-pass`**: 사용자 미커밋 `docs/clasp-design.md`·`docs/clasp-ui.html`(v0.25)은 커밋에서 제외(읽기 전용 보존).
+
+## P7g LED 효과 설정 (D14)
+
+### 시작 커밋
+d702d10
+
+### [먼저] (2026-11-28) — 전부 통과
+- **P7s 완료 확인** ✓: `Clasp/UI/SettingsView.swift` 사이드바(키 배치(기본)/장치/앱 플러그인/일반) + 키 배치 화면(6×4 격자 + 우측 키 상세 **동작·LED 탭**). `KeyEditorView` ledTab은 지금 색만("LED 효과는 P7g" 주석) — P7g가 채울 구조.
+- **설계 문서 v0.25** ✓: `docs/clasp-design.md` L3 `버전: 0.25`. `clasp-ui.html`도 v0.25 기준. (둘 다 사용자 미커밋 수정 → 읽기 전용)
+- **D14 = "누르면 반응은 장치 방식"** ✓: L293 "Clasp가 누름에 맞춰 LED를 다시 쓰는 방식은 쓰지 않는다", v0.24 "pressFlash는 장치 방식", `docs/gates/P7f-result.md` "통과 2026-11-28: 장치 방식"(8 후보 전부 조건 만족 `[사용자 확인]`).
+- 중단 조건 없음 → **구현 개시**.
+
+- **구현 1차 개시 → 중단**: 첫 구현 에이전트(ses_dddce7ad7ffeJaxeSXGOttUm5F)가 컨텍스트 한도(컴팩션 출력 초과)로 에러 종료 — 소스 변경 0(오케스트레이터 working-tree 실검증). 재개시 시 **2단계로 분할**(읽기 범위·출력 절약 지침 강화): 1단계 도메인·장치(BindingStore ledEffect, D14 변환, LEDPolicy, 미리보기) → 2단계 설정 창 UI.
+- **구현 1/2(도메인·장치) 개시**: ses_ddd9f1b8bffeN4PnXTzfQOuCrh. [구현] 1·2·3·5번, UI 제외.
+- **구현 1/2 완료 (2026-11-29) — 오케스트레이터 diff 실검증**:
+  - 신규 `ClaspDevice/LEDEffect.swift`(+`ClaspDeviceTests/LEDEffectTests.swift`), 수정 `BindingStore`(ledEffect parse·json, schemaVersion 1 유지), `LEDPolicy`(target → 색+효과, 임시 "모두 steady" 제거, changedKeys 색+효과 비교), `LEDPreview`(effect 확장), `LEDSynchronizer`·`Coordinator`(startPreview effect 파라미터), 테스트 3파일.
+  - D14 표 값 실검증 일치: 프리셋 25/50/100, ms→÷8 반올림→1~255 클램프, 모양 9/3/15/14, 트리거 1/3, blink=Blink(8)+T0+[25][26], fade는 [25] nil(미변경), steady=lightMode 0+trigger 0(`DeviceLEDEffect.steady`).
+  - implementer 보고: Debug 빌드·테스트 **249 통과/0 실패**(232+신규 17), Swift 6 경고 0(로그 2건은 appintents 인프라 경고), Release 빌드 성공. **Release 테스트 실행 불가** — 프로젝트 기존 구성(`ENABLE_TESTABILITY` Debug-only + 기존 테스트 `@testable import`; pbxproj는 이번 변경 없음, P7f부터 Release *빌드*만 확인한 것과 같은 기준) → P7g 기준도 Debug 테스트 + Release 빌드로 정함(설정 변경은 범위 밖).
+  - [미확인] 3건(8ms 단위, [23] 상위 비트, [25]가 Blink/Breathing Once 반응 속도 영향)은 표대로 구현 — 사용자 확인 3번 항목에서 실측.
+- **구현 2/2(설정 창 UI) 1차 실패**: ses_ddceddbd2ffeCYPgIeE656lQtJ가 컨텍스트 한도(컴팩션 출력 초과)로 에러 종료 — 소스 변경 0(오케스트레이터 working-tree 실검증: run 1 파일만, 18:37 확인).
+- **재개 결정 — UI를 2회로 분할** (2026-11-29):
+  - **2a**: 키 하나 편집(UI [구현] 4번 단일 키 부분 — KeyEdit 효과 필드, SettingsDraft.apply 효과 전파, KeyEditorView LED 탭 효과 선택·세부, 격자 칸 효과 표시(9절), SettingsModel) + 미리보기 배선(5번 단일 키: `startLEDPreview`에 effect 전달) + 테스트.
+  - **2b**: 일괄 지정(UI [구현] 4번 일괄 부분 — BulkInput/applyBulk/bulkPlan 효과, "여러 값"(D8), BulkEditorView 효과 섹션, 규칙 문구 갱신) + 테스트.
+  - 프롬프트 방식: **대상 파일 현재 코드 전체를 프롬프트에 임베드**하여 서브에이전트 읽기를 최소화(run 1~2 실패 모두 큰 파일 읽기 + xcodebuild 출력으로 컨텍스트 팽창이 원인). 임베드 코드는 shell로 스크래치 파일(`…/opencode/p7g-2a-embedded.md`, 6파일 926줄)을 만들어 프롬프트가 참조하게 함.
+- **구현 2a(키 편집·모델·격자·미리보기 배선) 개시**: ses_ddc752a9effe2y1xNW0jogu9fu. [구현] 4번 단일 키 부분 + 5번 단일 키 미리보기. 2a 대상: `KeyEdit`(LEDEffectEdit)+`SettingsDraft`(apply·CellInfo)+`KeyEditorView`(LED 탭 효과 섹션)+`KeyGridView`(칸 우하단 효과 표시)+`SettingsModel`(previewSingle effect 전달)+`SettingsDraftTests`. 1단계 파일·일괄 지정·docs·커밋 금지.
+  - **2a 완료 + 오케스트레이터 실검증**: 보고 261 통과/0 실패(249+신규 12). diff 실검증: 신고한 6파일(`KeyEdit`·`SettingsDraft`·`KeyEditorView`·`KeyGridView`·`SettingsModel`·`SettingsDraftTests`)만 수정, 1단계 파일·범위 밖 변경 없음. `LEDEffectKind`·`LEDEffectEdit`(역매핑/`.normal` 폴백/`problem`), apply에 `ledEffect`, CellInfo에 `effect`, LED 탭 효과 섹션(종류 3칸+세부, fadeIn/fadeOut 속도 숨김), 격자 칸 우하단 `logName`(steady 아님만), previewSingle effect 전달 확인. 설계 편차 1건(합리적, 기록): fadeIn·fadeOut의 저장된 `speed: custom`은 UI 노출 불가라 로드 시 `.normal` 정규화(설계는 이 경로 미명시, 비노출 결정에 부합).
+- **구현 2b(일괄 지정) 개시**: ses_ddc4f5d04ffevc03gJGrqT0BeX. [구현] 4번 일괄 부분 + 5번 일괄 미리보기. 2b 대상: `BulkEdit`(BulkInput·요약·plan)+`SettingsDraft`(applyBulk)+`SettingsModel`(bulk 효과 상태·previewBulk)+`BulkEditorView`(LED 탭 효과 섹션·규칙 문구)+`BulkEditTests`. 2a 파일(KeyEditorView/KeyEdit)·1단계 파일·docs·커밋 금지. 임베드 파일 `…/opencode/p7g-2b-embedded.md`(6파일 1358줄).
+  - **2b 완료 + 오케스트레이터 실검증**: 보고 266 통과/0 실패(261+신규 6). diff 실검증: 신고한 5파일만 수정(`BulkEdit`·`SettingsDraft`·`SettingsModel`·`BulkEditorView`·`BulkEditTests`), 2a·1단계 파일 미수정. `BulkInput.effect`(nil=불변), `bulkEffect(forKeys:)` BulkValue 요약, `bulkPlan` skip 확장(앱 없이 효과만+바인딩 없으면 skip), `applyBulk`에 효과(기존·새 바인딩), SettingsModel `bulkEffect`/baseline(선택 변경·장치 전환·적용·취소·창 닫힘 시 요약값 초기화), `bulkEffectChanged`/`bulkEffectProblem`/`canApplyBulk` 차단, `previewBulk` effect 전달, BulkEditorView LED 탭 효과 섹션(2a와 동일 구조)+규칙 문구 갱신 확인. 테스트 6개(요약 same/mixed/unset, 효과만 적용·범위 밖 불변, hasChanges, 새 바인딩+효과, Q2 공존, invalid ms 차단). 설계 편차: 없음(참고 1건 — "초기값과 다르면 적용"은 nil=불변 패턴의 최소 해석).
+- **검증(verifier) 개시**: ses_ddc23d032ffebPJZdAZVvlfLiL. P7g 전체(run 1+2a+2b, `d702d10`..워크트리) [검증] 5항목 + 공통 점검, 독립 build·test. 수정 금지.
+- **검증 결과(verifier)**: **통과**(참고). 차단·주요 0, 경미(참고) 2(테스트 수 재계산 — 266 확인, appintentsmetadataprocessor 인프라 경고 — 무관). Debug build+test(266/0/0)·Release build 성공, Swift 6 코드 경고 0. [검증] 1~5 + 공통 1~6 전부 확인. 못 한 것: 실기기 실측([미확인] 3건 → 사용자 확인 2·3번), Release 테스트(기존 구성), GUI 시각 확인.
+- **최종 판단: 통과**. `docs/reviews/P7g-review-1.md` 기록. 커밋 + 태그 `P7g-pass` → [사용자 확인] 안내 후 정지.
+- **설계와 달라진 점 (P7g 전체)**:
+  - (a) 2a: fadeIn·fadeOut의 저장된 `speed: custom`(수동 편집 config 경로)은 로드 시 `.normal`로 정규화 — 속도 UI 비노출 결정에 부합, 설계 미명시 경로.
+  - (b) 2b: 일괄 효과 편집 상태는 "초기값과 다르면 적용"(nil=불변) — app/color 패턴의 최소 해석, D8 "여러 값" 문구와 양립.
