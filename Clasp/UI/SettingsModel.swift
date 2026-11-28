@@ -43,8 +43,30 @@ final class SettingsModel {
     private(set) var saveMessage: String?
     private(set) var installedCache: [String: Bool] = [:]
 
-    /// 장치 선택 화면을 직접 연 상태("장치 관리…", 상단 장치 표시). 선택된 장치가 없으면 이 값과 관계없이 장치 선택 화면이다(D11 첫 실행, 7장).
-    private(set) var deviceChooserRequested = false
+    /// 설정 창 사이드바 항목(P7s, 설계 8.2 v0.25). 화면 전환은 이 상태로(새 창·시트 아님).
+    /// 사이드바 이동은 draft를 건드리지 않고 Q4(저장 안 한 변경 확인)도 묻지 않는다.
+    enum SettingsScreen: Sendable, Equatable {
+        case keyLayout   // 키 배치(기본, 8.2)
+        case device      // 장치(8.4)
+        case appPlugins  // 앱 플러그인(8.5; L4 전 빈 화면)
+        case general     // 일반(8.6)
+    }
+
+    /// 키 상세(키 하나·여러 키 공통)의 탭. 마지막으로 연 탭은 다른 키를 선택해도 유지한다(8.2).
+    enum KeyDetailTab: Sendable, Equatable {
+        case action  // 동작(기본)
+        case led     // LED
+    }
+
+    /// 지금 선택된 사이드바 항목(요청 상태). 실제 보이는 화면은 `effectiveScreen`.
+    private(set) var screen: SettingsScreen = .keyLayout
+    /// 지금 보이는 사이드바 항목. 선택된 장치가 없으면 장치 화면부터(D11 첫 실행, 8.4).
+    var effectiveScreen: SettingsScreen { coordinator.activeDevice == nil ? .device : screen }
+    /// 마지막으로 연 키 상세 탭(기본 동작).
+    private(set) var selectedTab: KeyDetailTab = .action
+
+    func selectScreen(_ screen: SettingsScreen) { self.screen = screen }
+    func selectTab(_ tab: KeyDetailTab) { selectedTab = tab }
 
     /// 종료 요청(applicationShouldTerminate)에서 draft를 물어보기 위한 접근점
     static weak var current: SettingsModel?
@@ -172,26 +194,22 @@ final class SettingsModel {
 
     // MARK: 장치 선택 화면 (D11, 8.4)
 
-    var showsDeviceChooser: Bool { deviceChooserRequested || coordinator.activeDevice == nil }
-    /// 선택된 장치가 있어야 키 편집 화면으로 돌아갈 수 있다.
+    /// 선택된 장치가 있어야 키 배치 화면으로 돌아갈 수 있다.
     var canCloseDeviceChooser: Bool { coordinator.activeDevice != nil }
 
-    func openDeviceChooser() { deviceChooserRequested = true }
-    func closeDeviceChooser() { deviceChooserRequested = false }
+    /// 사이드바 "장치" 또는 키 배치 화면의 장치 표시로 연다(8.4).
+    func openDeviceChooser() { screen = .device }
+    func closeDeviceChooser() { screen = .keyLayout }
 
     // MARK: 일반 화면 (8.6)
 
-    /// 일반 화면 요청. 장치 선택 화면이 우선한다(선택된 장치가 없으면 그쪽을 먼저 본다).
-    var generalRequested = false
-    var showsGeneral: Bool { generalRequested && !showsDeviceChooser }
-    func openGeneral() { generalRequested = true }
-    func closeGeneral() { generalRequested = false }
+    func openGeneral() { screen = .general }
+    func closeGeneral() { screen = .keyLayout }
 
-    /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 편집 화면으로 돌아간다.
+    /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 배치 화면으로 돌아간다.
     /// (전환 전에 저장·버리기는 Q4대로 이미 물었으므로 이전 편집본은 남아 있지 않다.)
     func deviceSwitched() {
-        deviceChooserRequested = false
-        generalRequested = false
+        screen = .keyLayout
         edit = nil
         clearBulkInput()
         draft = SettingsDraft(config: coordinator.config)
@@ -237,8 +255,7 @@ final class SettingsModel {
         trialStatus = nil
         draft = nil
         edit = nil
-        deviceChooserRequested = false
-        generalRequested = false
+        screen = .keyLayout
         clearBulkInput()
         foundTask?.cancel()
         foundKey = nil

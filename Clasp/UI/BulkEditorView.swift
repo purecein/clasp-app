@@ -7,7 +7,8 @@ import AppKit
 import ClaspDevice
 import SwiftUI
 
-/// 우측 여러 키 일괄 지정 패널(설계 8.2, D8). 대상 앱과 LED 색만 넣는다. 키 이름(D9)·동작은 넣지 않는다.
+/// 우측 여러 키 일괄 지정 패널(설계 8.2 v0.25, D8). 키 하나와 같은 두 탭(동작 / LED).
+/// 동작 탭에는 대상 앱만, LED 탭에는 LED 색만 넣는다(이 단계; LED 효과 P7g·앱 열기 P7h 안 넣음). 키 이름(D9)·동작은 키마다 따로. "선택한 키에 적용".
 struct BulkEditorView: View {
     @Bindable var model: SettingsModel
     @State private var pickerOpen = false
@@ -24,19 +25,63 @@ struct BulkEditorView: View {
                     Text("\(model.selectedKeys.count)개 키 선택됨").font(.title2.bold())
                     Text(keyList).font(.callout).foregroundStyle(.secondary)
                 }
-                section("대상 앱") { appButton }
-                section("LED 색 (켜짐)") { colorSection }
-                notes
-                HStack {
-                    Spacer()
-                    Button("선택한 키에 적용") { model.applyBulk() }
-                        .disabled(!model.canApplyBulk)
+                tabPicker
+                switch model.selectedTab {
+                case .action: actionTab
+                case .led: ledTab
                 }
-                Text("적용 후 \"저장\"을 눌러야 반영됩니다 (Q4)").font(.caption).foregroundStyle(.secondary)
+                notes
                 rules
             }
             .padding(16)
         }
+    }
+
+    // MARK: 탭
+
+    private var tabPicker: some View {
+        HStack(spacing: 2) {
+            tabSegment(title: "동작", tab: .action)
+            tabSegment(title: "LED", tab: .led)
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12)))
+    }
+
+    private func tabSegment(title: String, tab: SettingsModel.KeyDetailTab) -> some View {
+        let selected = model.selectedTab == tab
+        return Button { model.selectTab(tab) } label: {
+            Text(title)
+                .font(.callout.weight(selected ? .semibold : .regular))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 동작 탭 — 대상 앱만 (동작은 키마다 따로)
+
+    @ViewBuilder private var actionTab: some View {
+        section("대상 앱") { appButton }
+        applyButton
+    }
+
+    // MARK: LED 탭 — LED 색만 (LED 효과는 P7g)
+
+    @ViewBuilder private var ledTab: some View {
+        colorSection
+        applyButton
+    }
+
+    private var applyButton: some View {
+        HStack {
+            Spacer()
+            Button("선택한 키에 적용") { model.applyBulk() }
+                .disabled(!model.canApplyBulk)
+        }
+        .padding(.top, 4)
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -114,6 +159,7 @@ struct BulkEditorView: View {
 
     private var colorSection: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text("LED 색 (켜짐)").font(.subheadline.bold())
             Text("라벨이 잘 보이는 색").font(.caption).foregroundStyle(.secondary)
             swatches(LEDPalette.readable)
             Text("그 외 (라벨 글씨 대비 낮음)").font(.caption).foregroundStyle(.secondary)
@@ -174,10 +220,10 @@ struct BulkEditorView: View {
     private var rules: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("일괄 지정 규칙 (D8)").font(.caption.bold())
-            Text("• 대상 앱과 LED 색만 한 번에 넣습니다")
-            Text("• 동작은 키를 하나씩 선택해 지정합니다")
+            Text("• 동작 탭: 대상 앱 · LED 탭: 색")
+            Text("• 동작과 키 이름은 키마다 따로 지정합니다")
             Text("• 선택한 키의 값이 서로 다르면 \"여러 값\"으로 표시")
-            Text("• 키 이름은 키마다 따로 입력합니다")
+            Text("• 적용 후 \"저장\"을 눌러야 반영됩니다 (Q4)")
         }
         .font(.caption).foregroundStyle(.secondary)
         .padding(10)

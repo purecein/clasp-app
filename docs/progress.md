@@ -1742,3 +1742,70 @@ aae8fdd
 - "관문 다 확인했어." + **추가 관찰: Blink 상태에서 뽑았다꽂으면 Blink 되지 않는 것도.** 
 - 해석: **Save 없음(D4/F8) + 재연결 시 ledState 무효화→연결 준비→전체 동기화(6.4/6.5)로 목표 재쓰기**; 진단 시험값은 잔류 안 함. **P7f 모든 바인딩 steady; blink/pressFlash는 P7g 미연결** → 재연결 후 깜박이지 않는 것 정상. 영구 blink는 **P7g `ledEffect=blink` 목표 + 재동기화**(+Clasp Save 안 함). 차단·주요 없음; 수정 불필요. (설계 대조; 추측 아님.) 
 - P7f 코드 검증 통과 + 사용자 관문 확인 완료. **P7f `P7f-pass` 태그·커밋 여부, P7g 진행은 사용자 확인(다음 액션) + 설계 문서 v0.23+ 덮어쓰기 후.**
+
+## P7s 설정 창 사이드바 + 키 상세 동작/LED 탭 (화면 구조만)
+
+### 시작 커밋
+4d6a53d
+
+### [먼저]
+- docs/clasp-design.md **v0.25** ✓(≥0.25). docs/clasp-ui.html **"설계 문서 v0.25 기준"** ✓. (둘 다 사용자 미커밋 수정; 중단·덮어쓰기 조건 아님.) 
+- 설계 v0.24/0.25 + clasp-ui에 D14·D15 등이 그려져 있으나, **P7s는 화면 구조만; 기능 무추가; LED 효과=P7g, 앱 열기=P7h; LED 탭=지금 색 설정만.** 
+- 작업 방식: 오케스트레이터/implementer/verifier + 최종 판단 오케스트레이터(CLAUDE.md + 이번 지시). 시작 커밋 4d6a53d(+사용자 미커밋 docs/clasp-design·clasp-ui v0.25 보존).
+
+### 한 일 (P7s 구현 — implementer)
+- Clasp/UI/SettingsView.swift: 창=**사이드바 + 내용 영역**. 사이드바 **키 배치(기본)/장치/앱 플러그인/일반**. 사이드바 하단 장치명·연결·입력차단·경고+"시스템 설정 열기"(=메뉴바 8.1 `menuBarInput`+`MenuBarStatus`). 키 배치 상단 제목+장치 표시(드롭다운). 권한 배너 내용 상단. 기존 상단 링크·별도 창/시트→사이드바. Q4 하단 유지. N1/CloseGuard/SettingsWindowTracker 연결 유지.
+- Clasp/UI/SettingsModel.swift: `SettingsScreen` + `screen`/`effectiveScreen`/`selectScreen`(기존 `showsDeviceChooser`/`showsGeneral`/`deviceChooserRequested`/`generalRequested` 대체; `openDeviceChooser`/`closeDeviceChooser`/`openGeneral`/`closeGeneral`/`deviceSwitched`/`windowClosed` 보존). **`KeyDetailTab`(동작/LED)** `selectedTab` + `selectTab`(기본 동작; **마지막 탭 유지**; 탭·사이드바 이동 draft 유지). draft/Q4 무변경.
+- Clasp/UI/KeyEditorView.swift: 키 하나=**머리(탭 밖 D9: 키번호·행·열·대상 앱 실행·LED·키 이름) + 동작/LED 탭 + 공통(바인딩 삭제+저장영역)**. 동작 탭(기본: 앱·종류+편집·②; 동작없음 Q1 주황점). **LED 탭=지금 색 설정만**(D10 팔레트·HEX·③). 3종+동작없음 유지. 
+- Clasp/UI/BulkEditorView.swift: 여러 키=**같은 두 탭**; 동작=앱, LED=색만; 선택한 키에 적용; Q2; `applyBulk`/`bulkPlan` 무변경. 
+- Clasp/UI/DeviceChooserView.swift, GeneralSettingsView.swift: 사이드바 화면으로 임베드(프레임만; 로직 무변경). **앱 플러그인=L4에서 추가 빈 화면**. 
+- ClaspTests/SettingsScreenTests.swift(신규 7): 사이드바 4 전환·장치/일반·장치없음→장치화면·탭 유지·사이드바 이동 draft 구조. 
+- 범위: **기능 무추가; P7g(LED 효과)·P7h(앱 열기)·D12/D14/D15 미구현; `config.json`·Coordinator·ClaspDevice·MenuBarStatus·LEDPolicy·SettingsDraft·KeyEdit·BulkEdit·DeviceChooserModel·ActionEditorView·KeyGridView·MenuBarContent·SettingsWindowTracker·ClaspApp 무변경; CLAUDE.md·docs/** 미수정; 커밋·태그 없음.**
+
+### 설계와 다른 점 (P7s)
+- `MatchBarStatus`(요구 문구) vs 실제 **`MenuBarStatus`**. 
+- `screen/effectiveScreen/selectScreen` + `SettingsScreen` + `KeyDetailTab`. 
+- 설계 v0.25 8.2/clasp-ui의 D14·D15·D12·3-1·4절 일부는 P7g/P7h/L4; P7s 구조만. clasp-ui4절 선택 적용 배치/효과 차이(동작 무변경). 
+- (clasp-ui 4절 "적용 위치"; `applyBulk` 결합 `BulkInput(app,color)` 무변경.)
+
+### [미확인] (P7s)
+- 없음(신규 도입 안 함). GUI 수동·실기기·권한·Q4 시트·alt+tab·키 찾기 표시·②③ 등은 사용자 확인/실행. P7s 알려진 설계차는 위. 
+
+### 검증 결과 (P7s)
+- 2026-11-28 P7s-review-1: **통과**(오케스트레이터; verifier 참고 통과). Debug·Release Swift6 경고0, **전체 232 통과**(225+7). 범위 밖 없음, N1/Q5/Q4/draft 유지, 사이드바==메뉴바 원천, 8.1~8.6/clasp-ui v0.25 대조. 경미 4(`MatchBarStatus`, Q5 표시 범위, P7g/P7h/D12 정상, clasp-ui4절). docs/reviews/P7s-review-1.md. **태그·커밋 없음(사용자 확인).**
+- `xcodebuild ... test` Debug 232; CLI(+xcode-tools 미사용).
+
+### P7s 사용자 확인 문제 → 수정 루프
+- 사용자 확인 1번 실패: "창 크기로 인해 사이드바가 보이지 않음."
+- 원인: 창 minWidth(960)가 사이드바(190)+내용을 못 감; DeviceChooserView/GeneralSettingsView의 inner minWidth 960 충돌.
+- 1차 수정 implementer 세션(ses_ddee02d22ffesj1Pz09D5D2PgR)이 **사용량 한계로 중단**(보고 미도달). 단, 디스크 코드에는 의도된 수정이 이미 들어 있음(오케스트레이터 확인): SettingsView(창 minWidth=sidebarWidth190+1+contentMinWidth960 단일 상수, 사이드바 fixedSize+layoutPriority, 내용 minWidth0+스크롤), DeviceChooserView/GeneralSettingsView inner minWidth 제거.
+- 2차 implementer 세션: 디스크 상태 확인·보완 + 빌드·테스트 + 정직한 보고. 그 후 verifier 재검증.
+- 참고: 세션 모델이 바뀌어(subagent는 세션 모델 상속). 기존 free 모델 사용량 한계는 이전 세션 중단 원인.
+
+### [막힌 점] 서브에이전트 반복 실패 — 원인 확정 (2026-11-28)
+- 1차: free 모델 사용량 한계. 2~4차: **ECONNRESET**(모델 API 연결 단계, 디스크 무변경).
+- **원인(재현 확인)**: 세션 모델이 jan 로컬 서버(127.0.0.1:1337, llama.cpp, **parallel=1**)로 바뀌어 있음(Jan `data/settings.json` `llamacpp_parallel_default_v1="1"`). parallel=1이라 **동시 요청 2건을 재현 테스트 → 둘 다 HTTP:000 연결 리셋**. 서브에이전트 첫 모델 호출이 부모 세션 턴과 겹치면 항상 충돌 → ECONNRESET. 4차도(턴 즉시 종료 후) 재현.
+- 작은 요청(비스트리밍/스트리밍)은 정상. 서버 자체 장애 아님. 하드웨어 M5 Max 65GB — parallel 증설 여력 있음.
+- **대안**: (1) Jan parallel≥2로 변경 후 재진행(권장, 워크플로 유지) (2) 서브에이전트에 다른 모델 지정 (3) 오케스트레이터가 build/test 직접 실행(일시 편차, 코드 이미 디스크에 존재) — 사용자 결정 대기.
+- 2026-11-28: 사용자가 Jan parallel 설정 변경. **동시 요청 2건 재현 테스트 → 둘 다 HTTP:200 정상**(parallel 반영 확인). 5차 implementer 재진행.
+- 2026-11-28 18:10 KST: 추가 진단. 5차도 ECONNRESET(09:03:26 UTC). Jan 로그 분석: **로컬 API 프록시에서 동시 2요청 중 1개만 라우팅, 다른 것은 바디 처리 전 연결 리셋**. `router.preset.ini`에 parallel=2 반영(17:55:49) 확인되었으나 **llama.cpp 워커(PID 24611)는 12:31 KST 시작 — 새 설정 미적용**. Jan 로컬 API 서버/앱 재시작 필요. 재시작 후 병렬 재확인 → 6차 재진행.
+- 2026-11-28: **환경 변경(사용자 결정): Jan 폐기 → 전용 llama.cpp 서버 직결**. `127.0.0.1:8110`, `--alias qwen3.8-27b`, `--parallel 3 --kv-unified --cont-batching`, ctx 196608, dflash 스펙 데코드. OpenCode 프로바이더 `qwen-llamacpp/qwen3.8-27b` 등록, `/health` OK.
+  - ECONNRESET 재현 테스트(동시 2~3요청, 스트리밍 포함): **모두 HTTP 200, 리셋 없음**. Jan 차단 요인 해소.
+  - 초기 "시리얼 실행" 관찰은 **테스트 착시**: 동일 프롬프트 2건을 동시 보낸 경우 서버가 **LCP 유사도 슬롯 선택**(f_sim=1.0 > 0.1 임계)으로 바쁜 슬롯에 대기시켜 KV를 재사용(최적화). 서로 다른 프롬프트(A: 500토큰 생성 중 +4s에 B: 50토큰 주입)는 **별도 슬롯에 즉시 병렬**(B 1.7s 완주 < A 6.0s, 로그 slot0+slot2 동시) → 실제 워크플로(메인 세션 vs 서브에이전트, 프롬프트 상이)는 병렬로 동작. 서버 플래그 변경 불필요.
+- 2026-11-28: **6차 implementer 개시**. 시작 커밋 `4d6a53d`. 디스크 확인(오케스트레이터): 4개 수정 항목 전부 존재 — SettingsView `sidebarWidth=190`(L36)/`contentMinWidth=960`(L39)/사이드바 `fixedSize+layoutPriority(1)`(L53-55)/내용 `minWidth:0`(L62,64)/창 `minWidth=sidebarWidth+1+contentMinWidth`(L67), DeviceChooserView·GeneralSettingsView inner `minWidth:960` 제거(`maxWidth:.infinity`만). UI 변경분은 전부 staged(HEAD 대비), unstaged는 사용자 docs v0.25 + progress.md.
+- 2026-11-28: **6차 implementer 완료**(ses_dde5651d2ffeE04HP1ojv9QGHM): **코드 무변경** — 4개 항목 전부 디스크·staged에 존재(파일:줄 인용 확인). Debug build 성공(Swift6 경고 0), 전체 테스트 **232 통과/0 실패**(225+7), Release build 성공. 참고: 이 머신의 `xcode-select`가 CommandLineTools를 가리켜 CLI 실행이 `xcode-select: error` → 에이전트가 시스템 설정 무변경으로 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 접두 우회. GUI 시각 확인은 사용자 확인 몫으로 미실행(코드 구조 근거만).
+- 2026-11-28: **verifier 재검증**(ses_dde447aa1fferhIXHqnbwCVhx4) → `docs/reviews/P7s-review-2.md`: **통과**(차단·주요 없음). 4개 수정 디스크 존재 재확인(최소 폭 1151, `ClaspApp.swift:89` `.windowResizability(.contentSize)` 유지), 범위 밖 staged 소스 없음(P7g/P7h/L4 기능 grep 무결합), 자체 실행 Debug·Release 경고 0 + 테스트 232 통과(231 + 로그 interleave로 깨진 1=passed 확인), 공통 점검(Swift6 0, 리소스 해제, 7장, 비공개 API `EventSuppressor` 밖 무결합) 전부 확인. 경미: 1차 4건 유지 + 신규 관찰 1(테스트 로그 397줄 interleave, 결과 아님, 조치 불필요).
+- **최종 판단(오케스트레이터): 통과** — 사용자 확인 1번 수정(사이드바 가시성) 코드·빌드·테스트 근거로 판정. **커밋·태그 없음(사용자 확인 대기, 기존 관례 유지)**.
+- **[사용자 확인] 재안내**: 1번 재확인 — 설정 창을 **최소 크기**로 줄였을 때 사이드바 4항목(키 배치(기본)/장치/앱 플러그인/일반)이 보이는지. 2~5번(마지막 탭 유지, draft 유지, Q4 미저장 안내, 사이드바 상태==메뉴바)도 여전히 미확인.
+
+### P7s 사용자 재확인(2026-11-28) → 아이콘 수정 2라운드
+- **사용자 재확인 결과**: 1번(창 크기/사이드바 가시성) **해결 확인**, 2~5번(마지막 탭 유지, draft 유지, Q4 미저장 안내, 사이드바 상태==메뉴바) **정상 확인**. 신규 문제 2건: (a) 사이드바 "키 배치" **아이콘이 안 보임**(설계서엔 있음), (b) 키 배치로 이동 시 로그 오류 `No symbol named 'square.grid.4x3' found in system symbol set`.
+- **원인(오케스트레이터 실증)**: `Clasp/UI/SettingsView.swift:83`이 `square.grid.4x3` 사용 — 이 심볼이 이 시스템(macOS 27.2.1) 심볼 세트에 **존재하지 않음**(`NSImage(systemSymbolName:)` nil로 재현 확인). 나머지 3개(`keyboard`·`puzzlepiece.extension`·`gearshape`)는 존재.
+- **설계 대조**: `clasp-ui.html` 3절은 "키 배치" 아이콘을 **2열×3열 미니 키 그리드(사각 6개)로 SVG에 직접 그어** SF Symbol 이름을 명시하지 않음. `clasp-design.md`에도 심볼 이름 없음. 정확히 일치할 `square.grid.2x3`도 이 시스템에 존재하지 않음([미확인] 규칙으로 사용자 질의).
+- **사용자 결정**: `square.grid.3x2`(존재 확인, 사각 6개, 방향만 3열×2행) 사용.
+- **2라운드 개시(2026-11-28)**: 시작 커밋 `4d6a53d`. 범위: `SettingsView.swift:83` 심볼 문자열만 `square.grid.4x3` → `square.grid.3x2`. 수정→재검증 3회 제한의 2회차.
+- **2라운드 implementer 완료**: `Clasp/UI/SettingsView.swift:83` 1줄만 변경. Debug·Release 빌드 Swift 6 경고 0, 전체 테스트 **232 통과**(225+7) — implementer 보고.
+- **오케스트레이터 diff 실검증**: unstaged 변경분은 해당 1줄뿐, staged(P7s 본체) 무변경.
+- **verifier 2라운드: 사용자 취소** — 1줄(아이콘 심볼 문자열) 변경에 전체 재검증은 불필요(사용자 판단, 2026-11-28).
+- **최종 판단(오케스트레이터): 통과** — 근거: implementer 빌드·테스트 보고 + 오케스트레이터 diff 실검증 + `square.grid.3x2` 심볼 존재 실증(위 1803줄). **경미 잔여 1건: `square.grid.3x2`의 GUI 시각 확인** — P7g 사용자 확인 시 부수 확인(없으면 P7s 잔여 이슈로 재기록).
+- **커밋 + 태그 `P7s-pass`**: 사용자 미커밋 `docs/clasp-design.md`·`docs/clasp-ui.html`(v0.25)은 커밋에서 제외(읽기 전용 보존).

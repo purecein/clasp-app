@@ -7,7 +7,8 @@ import AppKit
 import ClaspDevice
 import SwiftUI
 
-/// 우측 키 하나 편집(설계 8.2): 키 이름 / 대상 앱 / LED 색 / 동작 / 바인딩 삭제·실행해 보기(자리).
+/// 우측 키 하나 편집(설계 8.2 v0.25): 머리(키 번호·행·열·대상 앱 실행 여부·LED 상태·키 이름 D9, 탭 밖)
+/// + 탭 두 개(동작 / LED) + 공통(바인딩 삭제; 하단 저장 영역은 설정 창 하단). 탭을 바꿔도 편집본 유지.
 struct KeyEditorView: View {
     @Bindable var model: SettingsModel
     @State private var pickerOpen = false
@@ -18,35 +19,98 @@ struct KeyEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header(edit)
-                    section("키 이름") {
-                        TextField("키 라벨에 적을 이름", text: field(\.name, ""))
-                            .textFieldStyle(.roundedBorder)
+                    tabPicker(edit)
+                    switch model.selectedTab {
+                    case .action: actionTab(edit)
+                    case .led: ledTab(edit)
                     }
-                    section("대상 앱") { appButton(edit) }
-                    section("LED 색 (켜짐)") { colorSection(edit) }
-                        .disabled(edit.app == nil)
-                    section("동작 종류") {
-                        Picker("동작 종류", selection: kindBinding) {
-                            ForEach(ActionKind.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        ActionEditorView(model: model, edit: edit)
-                    }
-                    .disabled(edit.app == nil)
-                    HStack {
-                        Button("바인딩 삭제", role: .destructive) { model.deleteBinding() }
-                            .disabled(model.draft?.work.binding(forKeyID: edit.keyId) == nil)
-                        Spacer()
-                        Button("실행해 보기") { model.runTrial() }
-                            .disabled(!model.trialAvailability.isReady || model.trialStatus == .running)
-                            .help(model.trialAvailability.message ?? "대상 앱을 앞으로 가져와 이 동작을 한 번 실행합니다(저장하지 않은 내용으로)")
-                    }
-                    trialNote
+                    Divider()
+                    // 공통(탭 밖)
+                    Button("바인딩 삭제", role: .destructive) { model.deleteBinding() }
+                        .disabled(model.draft?.work.binding(forKeyID: edit.keyId) == nil)
                 }
                 .padding(16)
             }
         }
+    }
+
+    // MARK: 머리(탭 밖)
+
+    private func header(_ edit: KeyEdit) -> some View {
+        let pos = KeyLayout.position(ofKeyID: edit.keyId)
+        let info = model.cell(edit.keyId)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("키 \(edit.keyId)").font(.title2.bold())
+            Text("행 \(pos?.row ?? 0) · 열 \(pos?.column ?? 0)" + statusText(info))
+                .font(.callout).foregroundStyle(.secondary)
+            // 키 이름(D9; 키에 붙으므로 탭 밖).
+            VStack(alignment: .leading, spacing: 4) {
+                Text("키 이름").font(.subheadline.bold())
+                TextField("키 라벨에 적을 이름", text: field(\.name, ""))
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("키 이름")
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    /// 대상 앱 실행 여부와 LED 상태(8.2 머리).
+    private func statusText(_ info: CellInfo?) -> String {
+        guard let info, info.kind != .empty else { return "" }
+        if !info.appInstalled { return " · 대상 앱 미설치" }
+        return info.appRunning ? (info.ledOn ? " · 대상 앱 실행 중 · LED 켜짐" : " · 대상 앱 실행 중 · 동작 미지정이라 LED 꺼짐")
+                               : " · 대상 앱 실행 안 됨 · LED 꺼짐"
+    }
+
+    // MARK: 탭
+
+    /// 탭 두 개(동작 / LED). 마지막으로 연 탭은 다른 키를 선택해도 유지(8.2).
+    /// 동작이 지정되지 않은 키는 동작 탭 이름 옆 주황 점(Q1).
+    private func tabPicker(_ edit: KeyEdit) -> some View {
+        HStack(spacing: 2) {
+            tabSegment(title: "동작", tab: .action, dot: edit.action.action == nil)
+            tabSegment(title: "LED", tab: .led, dot: false)
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12)))
+    }
+
+    private func tabSegment(title: String, tab: SettingsModel.KeyDetailTab, dot: Bool) -> some View {
+        let selected = model.selectedTab == tab
+        return Button { model.selectTab(tab) } label: {
+            HStack(spacing: 5) {
+                Text(title)
+                if dot { Circle().fill(Color.orange).frame(width: 6, height: 6) }
+            }
+            .font(.callout.weight(selected ? .semibold : .regular))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 동작 탭 (기본)
+
+    @ViewBuilder private func actionTab(_ edit: KeyEdit) -> some View {
+        section("대상 앱") { appButton(edit) }
+        section("동작 종류") {
+            Picker("동작 종류", selection: kindBinding) {
+                ForEach(ActionKind.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            ActionEditorView(model: model, edit: edit)
+        }
+        .disabled(edit.app == nil)
+        HStack {
+            Spacer()
+            Button("실행해 보기") { model.runTrial() }
+                .disabled(!model.trialAvailability.isReady || model.trialStatus == .running)
+                .help(model.trialAvailability.message ?? "대상 앱을 앞으로 가져와 이 동작을 한 번 실행합니다(저장하지 않은 내용으로)")
+        }
+        trialNote
     }
 
     @ViewBuilder private var trialNote: some View {
@@ -63,28 +127,11 @@ struct KeyEditorView: View {
         }
     }
 
-    private func header(_ edit: KeyEdit) -> some View {
-        let pos = KeyLayout.position(ofKeyID: edit.keyId)
-        let info = model.cell(edit.keyId)
-        return VStack(alignment: .leading, spacing: 2) {
-            Text("키 \(edit.keyId)").font(.title2.bold())
-            Text("행 \(pos?.row ?? 0) · 열 \(pos?.column ?? 0)" + statusText(info))
-                .font(.callout).foregroundStyle(.secondary)
-        }
-    }
+    // MARK: LED 탭 (지금 있는 색 설정만; LED 효과는 P7g)
 
-    private func statusText(_ info: CellInfo?) -> String {
-        guard let info, info.kind != .empty else { return "" }
-        if !info.appInstalled { return " · 대상 앱 미설치" }
-        return info.appRunning ? (info.ledOn ? " · 대상 앱 실행 중 · LED 켜짐" : " · 대상 앱 실행 중 · 동작 미지정이라 LED 꺼짐")
-                               : " · 대상 앱 실행 안 됨 · LED 꺼짐"
-    }
-
-    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.bold())
-            content()
-        }
+    @ViewBuilder private func ledTab(_ edit: KeyEdit) -> some View {
+        colorSection(edit)
+            .disabled(edit.app == nil)
     }
 
     // MARK: 바인딩 도우미
@@ -95,6 +142,13 @@ struct KeyEditorView: View {
 
     private var kindBinding: Binding<ActionKind> {
         Binding(get: { model.edit?.action.kind ?? .none }, set: { model.edit?.action.kind = $0 })
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.subheadline.bold())
+            content()
+        }
     }
 
     // MARK: 대상 앱
@@ -147,6 +201,7 @@ struct KeyEditorView: View {
 
     private func colorSection(_ edit: KeyEdit) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text("LED 색 (켜짐)").font(.subheadline.bold())
             Text("라벨이 잘 보이는 색").font(.caption).foregroundStyle(.secondary)
             swatches(LEDPalette.readable, selected: edit.colorValue?.hex)
             Text("그 외 (라벨 글씨 대비 낮음)").font(.caption).foregroundStyle(.secondary)
