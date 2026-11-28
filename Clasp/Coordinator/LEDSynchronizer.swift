@@ -8,7 +8,9 @@ import OSLog
 
 /// LED 동기화(설계 6.3·6.4). P5에서 만든 것을 Coordinator가 쓴다. 바인딩은 BindingStore(설정 파일)에서 온다.
 /// 일시 정지(Q3): 목표를 24키 모두 끔으로 바꾼다(Save 없음). 해제하면 24키 전체를 강제로 다시 쓴다.
-/// 미리보기(제안 ③)는 P7.
+/// 미리보기(제안 ③, 6.2 ledPreview): 한 번에 한 키. 미리보기 중인 키는 목표 계산에서 미리보기 색이 우선(5.1)이라 앱 실행·종료 알림이
+/// 와도 덮어쓰지 않는다. 끝나면(시간 만료, 새 미리보기가 다른 키, 취소) 그 키만 요청해 "그 시점의 목표"로 되돌린다.
+/// 일시 정지·장치 해제·종료·설정 창 닫힘에서는 미리보기를 버린다(장치 해제·종료에서는 쓰지 않는다).
 ///
 /// 겹침 처리: 동기화 요청은 곧바로 쓰지 않고 "대기 범위"(전체 또는 앱 집합)에 합쳐 둔다.
 /// 쓰기 루프는 하나만 돈다. 루프는 한 차례(pass)마다 그 시점의 runningBundleIds로 목표를 계산하고
@@ -27,6 +29,12 @@ final class LEDSynchronizer {
     private var pendingForce = false
     private(set) var paused = false
     private var pendingApps: Set<String> = []
+    /// 앱과 상관없이 다시 계산할 키(미리보기 시작·종료로 바뀐 키)
+    private var pendingKeys: Set<Int> = []
+    private(set) var previewState = LEDPreviewState()
+    private var previewTimer: Task<Void, Never>?
+    /// 미리보기 중인 키가 바뀔 때(시작·종료) 알림. UI의 버튼 상태용
+    var onPreviewChange: ((Int?) -> Void)?
     private var loopTask: Task<Void, Never>?
     private var terminating = false
 
@@ -62,6 +70,8 @@ final class LEDSynchronizer {
         pendingAll = false
         pendingForce = false
         pendingApps = []
+        pendingKeys = []
+        dropPreview()  // 재연결 때 남지 않게. 해제된 장치에는 쓰지 않는다
     }
 
     /// 설정 파일의 바인딩이 바뀌었을 때(저장, 장치 전환). 장치가 있으면 전체 동기화.
@@ -74,6 +84,7 @@ final class LEDSynchronizer {
     func setPaused(_ value: Bool) {
         guard paused != value else { return }
         paused = value
+        if value { dropPreview() }  // Q3: LED 전부 끔. 아래 강제 24키 끄기가 미리보기 색도 끈다
         requestAll(reason: value ? "일시 정지" : "일시 정지 해제", force: true)  // 6.4: 정지·해제 모두 ledState와 관계없이 24키
     }
 
@@ -103,26 +114,79 @@ final class LEDSynchronizer {
         }
     }
 
-    private var hasPending: Bool { pendingAll || !pendingApps.isEmpty }
+    private var hasPending: Bool { pendingAll || !pendingApps.isEmpty || !pendingKeys.isEmpty }
+
+    // MARK: 미리보기 (제안 ③)
+
+    /// 키 하나에 색을 켜고 `LEDPreviewState.duration` 뒤 목표 상태로 되돌린다. Save 없음(D4).
+    /// 새 미리보기가 오면 앞의 것은 같은 쓰기 차례(pass)에서 목표로 되돌아가고 새 것이 켜진다. 장치가 없거나 일시 정지·종료 중이면 false.
+    @discardableResult
+    func startPreview(keyId: Int, color: RGB, effect: LEDEffect? = nil) -> Bool {
+        guard let driver, driver.state == .ready, !paused, !terminating, (0..<keyCount).contains(keyId) else { return false }
+        previewTimer?.cancel()
+        let started = previewState.start(keyId: keyId, color: color, effect: effect, now: Date())
+        pendingKeys.insert(keyId)
+        if let old = started.replacedKey { pendingKeys.insert(old) }
+        Logger.led.info("미리보기 시작 keyID=\(keyId, privacy: .public) \(color.hex, privacy: .public) 앞 미리보기 키=\(started.replacedKey.map(String.init) ?? "-", privacy: .public)")
+        let serial = started.serial
+        previewTimer = Task { [weak self] in
+            try? await Task.sleep(for: LEDPreviewState.duration)
+            guard !Task.isCancelled else { return }
+            self?.expirePreview(serial: serial)
+        }
+        onPreviewChange?(keyId)
+        startLoopIfNeeded()
+        return true
+    }
+
+    private func expirePreview(serial: UInt64) {
+        guard let key = previewState.expire(serial: serial) else { return }
+        previewTimer = nil
+        Logger.led.info("미리보기 끝(시간) keyID=\(key, privacy: .public): 목표로 되돌림")
+        pendingKeys.insert(key)
+        onPreviewChange?(nil)
+        startLoopIfNeeded()
+    }
+
+    /// 설정 창 닫힘 등: 진행 중 미리보기를 바로 되돌린다(장치가 있고 일시 정지·종료 중이 아닐 때 그 키를 다시 계산해 쓴다).
+    func cancelPreview(reason: String) {
+        guard let key = dropPreview() else { return }
+        Logger.led.info("미리보기 취소(\(reason, privacy: .public)) keyID=\(key, privacy: .public): 목표로 되돌림")
+        guard driver != nil, !terminating, !paused else { return }
+        pendingKeys.insert(key)
+        startLoopIfNeeded()
+    }
+
+    /// 미리보기를 버리고(쓰기 없음) 그 키를 돌려준다.
+    @discardableResult
+    private func dropPreview() -> Int? {
+        previewTimer?.cancel()
+        previewTimer = nil
+        let key = previewState.cancel()
+        if key != nil { onPreviewChange?(nil) }
+        return key
+    }
 
     private func runLoop() async {
         while hasPending, !terminating, let driver {
             let all = pendingAll
             let force = pendingForce
             let apps = pendingApps
+            let keys = pendingKeys
             pendingAll = false
             pendingForce = false
             pendingApps = []
+            pendingKeys = []
 
             let pausedAtStart = paused
             let target = pausedAtStart
                 ? Dictionary(uniqueKeysWithValues: (0..<keyCount).map { ($0, RGB.off) })
-                : LEDPolicy.target(bindings: bindings, running: monitor.runningBundleIds, keyCount: keyCount)
-            let among = all ? nil : LEDPolicy.keys(boundTo: apps, bindings: bindings)
+                : LEDPolicy.target(bindings: bindings, running: monitor.runningBundleIds, keyCount: keyCount, preview: previewState.current)
+            let among = all ? nil : LEDPolicy.keys(boundTo: apps, bindings: bindings).union(keys)
             let changed = force
                 ? Array(0..<keyCount)
                 : LEDPolicy.changedKeys(target: target, current: driver.ledState, among: among)
-            let scope = (all ? "전체" : "앱 \(apps.sorted().joined(separator: ","))") + (pausedAtStart ? "(일시 정지: 끔)" : "") + (force ? "(강제 24키)" : "")
+            let scope = (all ? "전체" : [apps.isEmpty ? nil : "앱 \(apps.sorted().joined(separator: ","))", keys.isEmpty ? nil : "키 \(keys.sorted().map(String.init).joined(separator: ","))"].compactMap { $0 }.joined(separator: " ")) + (pausedAtStart ? "(일시 정지: 끔)" : "") + (force ? "(강제 24키)" : "")
             let detail = changed.map { "\($0)=\(target[$0]?.hex ?? "-")" }.joined(separator: " ")
             Logger.led.info("동기화 \(scope, privacy: .public): 바뀐 키 \(changed.count, privacy: .public)개 \(detail, privacy: .public)")
 
@@ -146,7 +210,7 @@ final class LEDSynchronizer {
     /// 장치가 응답하지 않으면 연속 3건 실패에서 멈춘다(전환이 오래 걸리지 않게). 이 뒤에 새 드라이버를 attach한다.
     func turnOffAndDetach() async {
         guard let driver else { return }
-        detach()
+        detach()  // 미리보기도 버린다. 아래 24키 끄기가 미리보기 색도 끈다
         await loopTask?.value
         guard driver.state == .ready else { return }
         Logger.led.info("장치 전환: 이전 장치 24키 끔")
@@ -169,6 +233,7 @@ final class LEDSynchronizer {
     /// 종료 시 24키 끔(D6, Save 없음). 쓰기 루프를 멈추고 끝나길 기다린 뒤, 24키 모두에 000000을 쓴다.
     func turnOffForTermination() async {
         terminating = true
+        dropPreview()  // 24키 끄기가 미리보기 색도 끈다(겹쳐 쓰지 않음)
         await loopTask?.value
         guard let driver, driver.state == .ready else { return }
         let keys = Array(0..<keyCount)  // D6: ledState와 관계없이 24키 모두 쓴다

@@ -131,7 +131,16 @@ struct BulkEditorView: View {
                     Text("6자리 HEX").font(.caption).foregroundStyle(.red)
                 }
                 Spacer()
-                Button("장치에서 미리보기") {}.disabled(true).help("P7e에서 제공")
+                Button("장치에서 미리보기") { model.previewBulk() }
+                    .disabled(!model.previewAvailability.isReady || model.bulkPreviewColor == nil)
+                    .help(model.previewAvailability.message ?? "고른 색을 선택한 키 중 가장 작은 번호 하나의 LED에 잠깐 켭니다(저장하지 않음)")
+            }
+            if let message = model.previewAvailability.message {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            } else if let key = model.bulkPreviewKey {
+                Text(model.previewKeyId == key ? "키 \(key)에서 미리보기 중 — 곧 원래 상태로 돌아갑니다"
+                                               : "미리보기는 선택한 키 중 가장 작은 번호(키 \(key)) 하나에만 켜집니다")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

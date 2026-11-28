@@ -50,8 +50,93 @@ final class SettingsModel {
     static weak var current: SettingsModel?
     @ObservationIgnored weak var window: NSWindow?
 
+    // MARK: 실행해 보기 (제안 ②)
+
+    enum TrialStatus: Equatable {
+        case running
+        case done(TrialOutcome)
+    }
+
+    private(set) var trialStatus: TrialStatus?
+    @ObservationIgnored private let trialRunner = TrialRunner()
+    /// 앱 실행·종료나 설정 창 활성화 때 올려서 버튼 상태(대상 앱 실행 중 여부)를 다시 그리게 한다.
+    private(set) var runningTick = 0
+    @ObservationIgnored private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
+
     init(coordinator: Coordinator) {
         self.coordinator = coordinator
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            observers.append((workspace, workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.runningTick &+= 1 }
+            }))
+        }
+        let center = NotificationCenter.default
+        observers.append((center, center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.runningTick &+= 1 }  // ②에서 대상 앱을 쓰다가 돌아왔을 때 등
+        }))
+    }
+
+    isolated deinit {
+        for o in observers { o.center.removeObserver(o.token) }
+    }
+
+    func isAppRunning(_ bundleId: String) -> Bool {
+        _ = runningTick
+        return coordinator.appMonitor.runningBundleIds.contains(bundleId)
+    }
+
+    /// ① 앱 메뉴에서 고르기 가능 여부(편집 중인 키의 대상 앱 기준)
+    var menuPickerAvailability: MenuPickerPolicy.Availability {
+        let id = edit?.app?.bundleId
+        return MenuPickerPolicy.availability(bundleId: id, appRunning: id.map(isAppRunning) ?? false, accessibilityTrusted: AXIsProcessTrusted())
+    }
+
+    /// ② 실행해 보기 가능 여부. 저장 전 편집본의 동작으로 판단한다.
+    var trialAvailability: TrialRunPolicy.Availability {
+        let id = edit?.app?.bundleId
+        return TrialRunPolicy.availability(action: edit?.action.action, bundleId: id, appRunning: id.map(isAppRunning) ?? false,
+                                           accessibilityTrusted: AXIsProcessTrusted())
+    }
+
+    /// 편집본의 동작을 한 번 실행한다(대상 앱을 앞으로 가져온 뒤, D2 예외). 결과는 trialStatus에 남는다.
+    func runTrial() {
+        guard trialAvailability.isReady, trialStatus != .running,
+              let action = edit?.action.action, let bundleId = edit?.app?.bundleId else { return }
+        trialStatus = .running
+        let keyId = edit?.keyId
+        Logger.ui.info("실행해 보기 시작 bundleId=\(bundleId, privacy: .public) 동작=\(action.summary, privacy: .public)")
+        Task { [trialRunner] in
+            let outcome = await trialRunner.run(action, bundleId: bundleId)
+            // 그 사이 창이 닫히거나 다른 키를 골랐으면 결과를 남기지 않는다(로그에는 남아 있다).
+            trialStatus = (draft != nil && selectedKey == keyId) ? .done(outcome) : nil
+        }
+    }
+
+    // MARK: 장치에서 미리보기 (제안 ③)
+
+    var previewAvailability: LEDPreviewPolicy.Availability { coordinator.previewAvailability }
+    var previewKeyId: Int? { coordinator.previewKeyId }
+
+    /// 키 하나 편집의 미리보기: 편집 중인 색(저장 전)을 그 키에 켠다.
+    func previewSingle() {
+        guard let e = edit, let color = e.colorValue else { return }
+        coordinator.startLEDPreview(keyId: e.keyId, color: color)
+    }
+
+    /// 일괄 패널의 미리보기. ledPreview는 한 번에 한 키(6.2)라서 선택한 키 중 가장 작은 번호 하나에 켠다.
+    var bulkPreviewKey: Int? { selectedKeys.min() }
+
+    /// 일괄 패널에서 미리볼 색: 입력한 색, 없으면 선택한 키들의 색이 모두 같을 때 그 색
+    var bulkPreviewColor: RGB? {
+        if let c = bulkColor { return c }
+        if bulkColorText == nil, case .same(let hex) = bulkColorValue { return RGB(hex: hex) }
+        return nil
+    }
+
+    func previewBulk() {
+        guard let key = bulkPreviewKey, let color = bulkPreviewColor else { return }
+        coordinator.startLEDPreview(keyId: key, color: color)
     }
 
     /// 저장하지 않은 변경이 있을 때 저장 / 저장 안 함 / 취소를 시트로 묻는다(Q4). leave(true) = 떠나도 됨(저장했거나 버림), false = 머문다.
@@ -146,6 +231,8 @@ final class SettingsModel {
     func windowClosed() {
         coordinator.settingsWindowOpen = false
         coordinator.onKeyFound = nil
+        coordinator.cancelLEDPreview(reason: "설정 창 닫힘")
+        trialStatus = nil
         draft = nil
         edit = nil
         deviceChooserRequested = false
@@ -180,6 +267,7 @@ final class SettingsModel {
     private func reloadSelection() { setSelection(selectedKeys) }
 
     private func reloadEdit() {
+        if trialStatus != .running { trialStatus = nil }
         loadingEdit = true
         if let id = selectedKey {
             edit = KeyEdit(keyId: id, device: draft?.work)

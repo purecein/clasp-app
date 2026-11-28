@@ -62,6 +62,8 @@ struct ActionEditorView: View {
     @Bindable var model: SettingsModel
     let edit: KeyEdit
     @State private var recorder = KeyComboRecorderSession()
+    @State private var pickerOpen = false
+    @State private var picker = MenuPickerModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -165,7 +167,25 @@ struct ActionEditorView: View {
             HStack {
                 Button("+ 단계 추가") { model.edit?.action.menuPath.append("") }
                 Spacer()
-                Button("앱 메뉴에서 고르기") {}.disabled(true).help("P7e에서 제공")
+                Button("앱 메뉴에서 고르기") {
+                    picker = MenuPickerModel()
+                    pickerOpen = true
+                }
+                .disabled(!model.menuPickerAvailability.isReady)
+                .help(model.menuPickerAvailability.message ?? "대상 앱의 메뉴를 읽어 목록에서 고릅니다")
+                .sheet(isPresented: $pickerOpen) {
+                    if let app = edit.app {
+                        MenuPickerView(model: picker, appName: app.name, bundleId: app.bundleId) { path in
+                            model.edit?.action.menuPath = path
+                            pickerOpen = false
+                        } close: {
+                            pickerOpen = false
+                        }
+                    }
+                }
+            }
+            if let message = model.menuPickerAvailability.message {
+                Text("앱 메뉴에서 고르기: \(message)").font(.caption).foregroundStyle(.secondary)
             }
             Text("앱에 보이는 메뉴 이름 그대로 입력합니다(앱 표시 언어). 대상 앱 실행 중일 때 사용. 메뉴 항목을 찾지 못하면 키 누름 표시에 실패로 표시됩니다")
                 .font(.caption).foregroundStyle(.secondary)

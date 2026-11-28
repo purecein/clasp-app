@@ -14,9 +14,6 @@ struct MenuBarContent: View {
     let accessibility: AccessibilityPermission
     let keypad: KeypadInputModel
     let coordinator: Coordinator
-#if DEBUG
-    let dev: DevMenuModel
-#endif
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -88,7 +85,7 @@ struct MenuBarContent: View {
 
             Divider()
 
-            DevMenu(model: dev, coordinator: coordinator)
+            DevMenu(coordinator: coordinator)
         }
 #endif
 

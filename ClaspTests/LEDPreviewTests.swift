@@ -1,0 +1,106 @@
+//
+//  LEDPreviewTests.swift
+//  ClaspTests
+//
+
+import ClaspDevice
+import Foundation
+import Testing
+@testable import Clasp
+
+/// 미리보기 상태 전이와 목표 계산의 우선(5.1). 장치 바이트는 쓰지 않는다.
+struct LEDPreviewTests {
+    let red = RGB(red: 1, green: 2, blue: 3)
+    let blue = RGB(red: 4, green: 5, blue: 6)
+    let t0 = Date(timeIntervalSince1970: 1000)
+
+    @Test func startSetsCurrentWithUntil() {
+        var s = LEDPreviewState()
+        let r = s.start(keyId: 3, color: red, now: t0, duration: .seconds(3))
+        #expect(r.replacedKey == nil)
+        #expect(s.current?.keyId == 3)
+        #expect(s.current?.color == red)
+        #expect(s.current?.effect == nil)
+        #expect(s.current?.until == t0.addingTimeInterval(3))
+    }
+
+    @Test func newPreviewReplacesAndReportsOldKey() {
+        var s = LEDPreviewState()
+        let a = s.start(keyId: 3, color: red, now: t0)
+        let b = s.start(keyId: 5, color: blue, now: t0)
+        #expect(b.replacedKey == 3)
+        #expect(b.serial != a.serial)
+        #expect(s.current?.keyId == 5)
+    }
+
+    @Test func staleTimerDoesNotEndNewPreview() {
+        var s = LEDPreviewState()
+        let a = s.start(keyId: 3, color: red, now: t0)
+        _ = s.start(keyId: 3, color: blue, now: t0)
+        #expect(s.expire(serial: a.serial) == nil)
+        #expect(s.current?.color == blue)
+    }
+
+    @Test func expireEndsCurrentOnce() {
+        var s = LEDPreviewState()
+        let a = s.start(keyId: 3, color: red, now: t0)
+        #expect(s.expire(serial: a.serial) == 3)
+        #expect(s.current == nil)
+        #expect(s.expire(serial: a.serial) == nil)
+    }
+
+    @Test func cancelReturnsKeyAndInvalidatesTimer() {
+        var s = LEDPreviewState()
+        let a = s.start(keyId: 7, color: red, now: t0)
+        #expect(s.cancel() == 7)
+        #expect(s.current == nil)
+        #expect(s.expire(serial: a.serial) == nil)
+        #expect(s.cancel() == nil)
+    }
+
+    @Test func previewOverridesTargetOnlyForItsKey() {
+        let bindings = [
+            LEDBinding(keyID: 0, bundleId: "a", color: red, hasAction: true),
+            LEDBinding(keyID: 1, bundleId: "a", color: red, hasAction: true),
+        ]
+        let preview = LEDPreview(keyId: 0, color: blue, effect: nil, until: t0)
+        let running = LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 24, preview: preview)
+        #expect(running[0] == blue)
+        #expect(running[1] == red)
+        // 앱이 꺼져도(종료 알림) 미리보기 키는 미리보기 색을 유지한다
+        let quit = LEDPolicy.target(bindings: bindings, running: [], keyCount: 24, preview: preview)
+        #expect(quit[0] == blue)
+        #expect(quit[1] == .off)
+        // 바인딩 없는 키에도 켠다
+        let free = LEDPolicy.target(bindings: bindings, running: [], keyCount: 24, preview: LEDPreview(keyId: 9, color: red, effect: nil, until: t0))
+        #expect(free[9] == red)
+    }
+
+    @Test func afterPreviewEndsTargetIsMomentaryState() {
+        let bindings = [LEDBinding(keyID: 0, bundleId: "a", color: red, hasAction: true)]
+        // 미리보기 중 앱이 실행됐다가: 끝난 시점의 목표는 그 시점 실행 상태를 따른다
+        #expect(LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 24, preview: nil)[0] == red)
+        #expect(LEDPolicy.target(bindings: bindings, running: [], keyCount: 24, preview: nil)[0] == .off)
+    }
+
+    @Test func outOfRangePreviewKeyIgnored() {
+        let t = LEDPolicy.target(bindings: [], running: [], keyCount: 24, preview: LEDPreview(keyId: 99, color: red, effect: nil, until: t0))
+        #expect(t.count == 24)
+        #expect(t[99] == nil)
+    }
+
+    /// 새 미리보기가 키를 바꿀 때: 같은 차례에서 앞 키는 목표(끔)로, 새 키는 미리보기 색으로 바뀐 키로 잡힌다.
+    @Test func switchingKeysChangesBothKeys() {
+        let preview = LEDPreview(keyId: 5, color: blue, effect: nil, until: t0)
+        let target = LEDPolicy.target(bindings: [], running: [], keyCount: 24, preview: preview)
+        let current: [Int: RGB] = [3: red, 5: .off]  // 3번이 앞 미리보기로 켜져 있음
+        #expect(LEDPolicy.changedKeys(target: target, current: current, among: [3, 5]) == [3, 5])
+    }
+
+    @Test func availability() {
+        #expect(LEDPreviewPolicy.availability(deviceAttached: false, paused: false) == .deviceNotReady)
+        #expect(LEDPreviewPolicy.availability(deviceAttached: false, paused: true) == .deviceNotReady)
+        #expect(LEDPreviewPolicy.availability(deviceAttached: true, paused: true) == .paused)
+        #expect(LEDPreviewPolicy.availability(deviceAttached: true, paused: false) == .ready)
+    }
+}

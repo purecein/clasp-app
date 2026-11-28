@@ -19,7 +19,8 @@ enum LEDPolicy {
     /// 모든 키(0..<keyCount)의 목표 색. 끔 = 000000(D5).
     /// 바인딩 없음 → 끔 / 동작 미지정 → 끔 / 대상 앱 실행 중 → 바인딩 색 / 실행 중 아님 → 끔.
     /// 같은 키에 바인딩이 둘 이상이면 먼저 나온 것을 쓴다(설정 파일 검증은 P6a).
-    static func target(bindings: [LEDBinding], running: Set<String>, keyCount: Int) -> [Int: RGB] {
+    /// 미리보기(제안 ③) 중인 키는 위 규칙과 관계없이 미리보기 색이 우선한다(5.1).
+    static func target(bindings: [LEDBinding], running: Set<String>, keyCount: Int, preview: LEDPreview? = nil) -> [Int: RGB] {
         var result: [Int: RGB] = [:]
         for key in 0..<keyCount { result[key] = .off }
         var seen: Set<Int> = []
@@ -28,6 +29,9 @@ enum LEDPolicy {
             if binding.hasAction, running.contains(binding.bundleId) {
                 result[binding.keyID] = binding.color
             }
+        }
+        if let preview, (0..<keyCount).contains(preview.keyId) {
+            result[preview.keyId] = preview.color
         }
         return result
     }

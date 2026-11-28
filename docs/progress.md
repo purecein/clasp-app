@@ -763,11 +763,49 @@ ad21184
 aae8fdd
 
 ### 한 일
+- ① 앱 메뉴에서 고르기: `MenuTreeBuilder`(순수, Domain/MenuTree.swift)가 MenuNavigator로 트리를 만들고 `MenuTreeReader`(AX, @concurrent)가 읽는다. 시트(`MenuPickerView`/`MenuPickerModel`)에 계층 목록, "다시 읽기", "5초 뒤 읽기"(그 사이 사용자가 대상 앱을 앞에 둠). 직접 입력 유지. 대상 앱 미실행·손쉬운 사용 없음이면 버튼 비활성+이유 표시. 대상 앱을 활성화하지 않음. DevMenu의 메뉴 구조 덤프와 DevMenuModel 제거(MenuDumper는 테스트가 써서 남김)
+- ② 실행해 보기: `TrialRunner`(Coordinator/TrialRunner.swift)가 대상 앱 활성화(`NSApp.yieldActivation(to:)` + `NSRunningApplication.activate()`) → 최전면 확인(2초 한도, 50ms 간격) → 150ms 여유 → 기존 ActionExecutor(최전면 확인 포함). 결과(실행됨/실패 이유)를 설정 창 우측 하단에 표시. 가능 여부는 `TrialRunPolicy`(순수)
+- ③ 장치에서 미리보기: `LEDPreviewState`(순수 전이)+`LEDPolicy.target(preview:)` 우선 적용+`LEDSynchronizer.startPreview/cancelPreview`. 3초 뒤 목표 상태로 복귀, Save 없음. `Coordinator`에 previewAvailability/startLEDPreview/cancelLEDPreview. 일괄 패널에도 버튼 연결
+- 테스트: MenuTreeTests, TrialRunTests, LEDPreviewTests 추가(전체 통과)
+
+### 정한 것(설계에 없어 판단한 항목)
+- ① 목록: 구분선 제외, 메뉴 막대 항목·하위 메뉴가 있는 항목은 고를 수 없음(펼치기만). 고를 수 있는 것은 하위 메뉴 없는 항목. 같은 단계의 같은 제목 둘째 이후(resolve가 첫째를 고름)와 제목 앞뒤 공백(동작 편집이 공백을 잘라 정확 일치가 깨짐)은 회색으로 고를 수 없음. 비활성 항목은 "(지금 비활성)" 표시 후 고를 수 있음(선택 상태에 따라 실행 때는 켜질 수 있어서). 보장: 고를 수 있는 모든 경로를 MenuPathResolver가 찾음(비활성은 마지막 단계에서 .disabled) — 순수 테스트 `everySelectablePathResolvesToItsItem`
+- ① 뒤에 있는 앱: 설정 창이 앞이라 대상 앱은 항상 뒤에 있는 채로 읽게 됨(P1b: Lightroom 파일 메뉴 4개). 그래서 읽은 시점에 대상 앱이 최전면이었는지 표시하고, 아니면 "지금 보이는 항목만 나옴 … 앞에 두고 읽으세요" 안내. "5초 뒤 읽기"는 이 안내를 실행하는 수단(5초는 근거 없는 개발 중 값 [미확인])
+- ② 일시 정지(Q3): 막지 않음. 근거: Q3의 "동작 실행 없음"은 키패드 누름 처리, 실행해 보기는 설정 창의 버튼이고 Q4·Q5가 동작 확인 수단으로 지정함. ③은 반대로 일시 정지 중 비활성(Q3 "LED 전부 끔"이 명시, 켜면 규칙과 충돌) — 두 쪽이 다르므로 사용자 확인 필요
+- ② 실행 뒤 설정 창으로 돌아오지 않음: 활성화 코드를 ② 한 곳에만 두고, 동작 결과를 대상 앱에서 볼 수 있게. 결과는 설정 창에 남음(키를 바꾸거나 창을 닫으면 지움). 키 누름 표시(D13)는 띄우지 않음
+- ② 상수: activationTimeout 2초, pollInterval 50ms, settleDelay 150ms는 측정 근거 없음 [미확인]. Finder에서 활성화는 약 0.2초 안에 끝남(로그). Logic·Lightroom 실측 필요
+- ③ 상수: 미리보기 3초(설계 "몇 초"), 근거 없음 [미확인]
+- ③ 일괄 패널: 6.2가 ledPreview를 한 키로 정의해서 선택한 키 중 가장 작은 번호 하나에만 켜고, 그 키 번호를 화면에 알림
+- ③ 겹침: 새 미리보기가 오면 앞 타이머를 취소하고(번호로 구분), 같은 쓰기 차례에서 앞 키는 목표로 되돌리고 새 키를 켬(키 번호 오름차순으로 씀, "앞 키 먼저"는 보장하지 않음). 미리보기 중 앱 실행·종료 알림은 미리보기 키를 덮어쓰지 않고, 끝나면 그 시점의 목표로 되돌림. 장치 해제·일시 정지·종료·장치 전환에서는 미리보기를 버림(종료·전환의 24키 끄기가 미리보기 색도 끔). 설정 창 닫힘에서 바로 되돌림(최소화는 유지, 3초 뒤 자동 복귀)
+- effect는 `LEDEffect?`(지금 steady만)로 자리만. 효과 필드 쓰기 없음
 
 ### 설계와 달라진 점
+- 일괄 패널 미리보기가 키 하나만 켬(6.2 단일 키 정의를 따른 결과). 여러 키를 켜려면 6.2를 배열로 바꿔야 함
+- 그 외 없음
+
+### D2 검사
+`grep -rnE 'activate\(|openApplication|NSWorkspace.shared.open|AXRaise|kAXFrontmost|yieldActivation' Clasp` 결과:
+- Clasp 자신의 창: ClaspApp.swift:54, SettingsModel.swift:168(종료 확인), MenuBarContent.swift:97 `NSApp.activate()`
+- 대상 앱 활성화: TrialRunner.swift:29-30(yieldActivation + activate) 한 곳뿐
+- AccessibilityPermission.swift:46 `NSWorkspace.shared.open(url)`은 시스템 설정 URL(대상 앱 아님)
 
 ### 사용자 확인 필요 항목
+1. 설정 창에서 Logic Pro·Lightroom을 실행한 상태로 동작이 있는 키 선택 → "실행해 보기": 대상 앱이 앞으로 나오고 동작이 실행되는지, Logic ⌘B처럼 포커스 의존 동작이 활성화 직후에도 먹는지(150ms 여유가 모자라면 알려 주기)
+2. 메뉴 동작 키에서 "앱 메뉴에서 고르기": Lightroom을 뒤에 둔 채 읽으면 파일 메뉴가 4개만 보이는지, "5초 뒤 읽기"를 누르고 Lightroom을 앞에 두면 26개가 나오는지, 고른 경로로 실행해 보기가 되는지
+3. "장치에서 미리보기": 3초 켜졌다가 원래대로 돌아가는지, 대상 앱이 실행 중인 키에서 미리보기 중 앱을 종료해도 3초 뒤 목표로 정리되는지, 설정 창을 닫으면 바로 꺼지는지
+4. 일시 정지 중 실행해 보기는 되고 미리보기는 안 되는 구분이 맞는지
+5. 5초·2초·150ms·3초 상수가 쓸 만한지
 
 ### 다음 단계로 넘길 것
+- P7f·P7g: `LEDPreview.effect`와 `LEDPolicy.target`(색만 다룸)·`LEDBinding`에 효과 필드를 넣을 때 미리보기가 효과를 쓰도록 연결. 효과 쓰기가 들어오면 `LEDSynchronizer`의 changedKeys 비교(색만 비교)를 색+효과로 확장해야 함
+- 설정 창 최소화(windowHidden)에서는 미리보기를 취소하지 않음(3초 뒤 자동 복귀)
+- 실행 확인에서 본 기존 동작: 설정 창이 key가 아닌 채로 열리면(자동화로 메뉴 클릭 시) windowShown이 호출되지 않아 우측이 "불러오는 중…"으로 남음. 사용자 조작에서는 NSApp.activate()로 key가 되어 문제없음. P7a 쪽 동작이라 고치지 않음
+
+### 실행 확인
+- Debug 빌드를 실행하고 System Events로 조작. config.json 백업(/tmp) 후 시험용으로 키 0을 Finder ⌃⌥⇧J로 바꿔 실행, 끝나고 원본 복원, SHA-256 31ad8573…809e 작업 전·후 같음. Clasp는 PID로 종료
+- ③ 로그: `미리보기 시작 keyID=0 00E5FF` → 쓰기 1건 → 3초 뒤 `미리보기 끝(시간)` → `0=000000`로 복귀. 연속 클릭(같은 키 색 변경)에서 첫 타이머가 새 미리보기를 끄지 않음(3.1초 뒤 한 번만 복귀). 창 닫힘 → `미리보기 취소(설정 창 닫힘)` → 복귀 쓰기
+- ② Finder(뒤에 있음)로 ⌃⌥⇧J: 활성화 요청 → 성공, Finder 최전면, 설정 창에 "실행해 보기: 실행됨". 메뉴 동작도 ① 시트에서 고른 경로 `파일 › 새로운 Finder 윈도우`로 성공(Finder 새 창은 닫음)
+- ① Finder 메뉴를 읽어 계층 목록(Apple, Finder, 파일 …) 표시, "지금 보이는 항목만" 안내 표시, 항목을 누르면 경로가 메뉴 경로 칸에 들어가고 시트가 닫힘
+- 못 한 것: 실패 결과 표시(순수 테스트만), 제한 시간 초과, 장치 해제·일시 정지 중 미리보기, 여러 키 일괄 패널 미리보기, 격자 클릭 선택(자동화로 안 됨), Logic·Lightroom 실제 앱
 
 ### 검증 결과

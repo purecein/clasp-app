@@ -61,17 +61,10 @@ struct ClaspApp: App {
     @NSApplicationDelegateAdaptor(ClaspAppDelegate.self) private var appDelegate
     @State private var accessibility = AccessibilityPermission()
     @State private var keypad = KeypadInputModel()
-#if DEBUG
-    @State private var dev = DevMenuModel()
-#endif
 
     var body: some Scene {
         MenuBarExtra {
-#if DEBUG
-            MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator, dev: dev)
-#else
             MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator)
-#endif
         } label: {
             let icon = MenuBarStatus.icon(keypad.menuBarInput)
             Label(icon.accessibilityLabel, systemImage: icon.symbolName)

@@ -38,10 +38,27 @@ struct KeyEditorView: View {
                         Button("바인딩 삭제", role: .destructive) { model.deleteBinding() }
                             .disabled(model.draft?.work.binding(forKeyID: edit.keyId) == nil)
                         Spacer()
-                        Button("실행해 보기") {}.disabled(true).help("P7e에서 제공")
+                        Button("실행해 보기") { model.runTrial() }
+                            .disabled(!model.trialAvailability.isReady || model.trialStatus == .running)
+                            .help(model.trialAvailability.message ?? "대상 앱을 앞으로 가져와 이 동작을 한 번 실행합니다(저장하지 않은 내용으로)")
                     }
+                    trialNote
                 }
                 .padding(16)
+            }
+        }
+    }
+
+    @ViewBuilder private var trialNote: some View {
+        switch model.trialStatus {
+        case .running: Text("대상 앱을 앞으로 가져와 실행하는 중…").font(.caption).foregroundStyle(.secondary)
+        case .done(let outcome):
+            Text("실행해 보기: \(outcome.message)").font(.caption).foregroundStyle(outcome.isSuccess ? Color.green : Color.red)
+        case nil:
+            if let message = model.trialAvailability.message, model.edit?.app != nil {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("실행해 보면 대상 앱이 앞으로 나옵니다(Clasp 창은 돌아오지 않음). 결과는 여기에 표시됩니다").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -146,7 +163,14 @@ struct KeyEditorView: View {
                     Text("6자리 HEX").font(.caption).foregroundStyle(.red)
                 }
                 Spacer()
-                Button("장치에서 미리보기") {}.disabled(true).help("P7e에서 제공")
+                Button("장치에서 미리보기") { model.previewSingle() }
+                    .disabled(!model.previewAvailability.isReady || edit.colorValue == nil)
+                    .help(model.previewAvailability.message ?? "고른 색을 이 키 LED에 잠깐 켭니다(저장하지 않음)")
+            }
+            if let message = model.previewAvailability.message {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            } else if model.previewKeyId == edit.keyId {
+                Text("미리보기 중 — 곧 원래 상태로 돌아갑니다").font(.caption).foregroundStyle(.secondary)
             }
         }
     }

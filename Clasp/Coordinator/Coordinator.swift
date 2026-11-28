@@ -26,6 +26,10 @@ final class Coordinator {
     /// 설정 파일을 읽을 때 생긴 알림(손상 백업, 제외한 항목, 저장 실패 등). 메뉴에 보인다.
     private(set) var configIssues: [String]
     private(set) var lastPress: KeyPressResult?
+    /// LED를 쓸 수 있는 드라이버가 붙어 있는가(미리보기 버튼 상태용)
+    private(set) var ledDeviceAttached = false
+    /// 장치에서 미리보기 중인 키(제안 ③)
+    private(set) var previewKeyId: Int?
 
     /// 키 누름 결과 수신(추가 관찰용. 키 누름 표시는 Coordinator가 직접 부른다). 일시 정지 중에는 호출하지 않는다.
     @ObservationIgnored var onPressResult: ((KeyPressResult) -> Void)?
@@ -61,6 +65,7 @@ final class Coordinator {
                                   bindings: loaded.config.activeDevice?.bindings.map(\.ledBinding) ?? [],
                                   paused: startPaused)
         ledSync.onChange = { [weak self] in self?.onChange?() }
+        ledSync.onPreviewChange = { [weak self] key in self?.previewKeyId = key }
         for issue in loaded.issues { Logger.device.warning("설정 파일: \(issue, privacy: .public)") }
         Logger.device.info("설정 로드: 장치 \(self.config.devices.count, privacy: .public)개, 바인딩 \(self.config.activeDevice?.bindings.count ?? 0, privacy: .public)개, 일시 정지 \(self.paused ? "이어서 시작" : "아님", privacy: .public)")
     }
@@ -84,7 +89,10 @@ final class Coordinator {
     }
 
     /// 장치 전환: 이전 장치(연결돼 있으면)의 24키를 000000으로 쓴 뒤(Save 없음) LED 동기화를 떼어 낸다. 사용자 결정(P7c).
-    func turnOffAndDetachForSwitch() async { await ledSync.turnOffAndDetach() }
+    func turnOffAndDetachForSwitch() async {
+        ledDeviceAttached = false
+        await ledSync.turnOffAndDetach()
+    }
 
     private func persist(_ next: ClaspConfig) -> Bool {
         guard canSave else {
@@ -158,11 +166,34 @@ final class Coordinator {
         (paused ? "일시 정지 중 / " : "") + ledSync.targetStatus + " / 마지막 동기화: " + ledSync.lastResult
     }
 
-    func deviceReady(_ driver: SayoDevice6x4F, reason: String) { ledSync.attach(driver, reason: reason) }
-    func deviceGone() { ledSync.detach() }
+    func deviceReady(_ driver: SayoDevice6x4F, reason: String) {
+        ledDeviceAttached = true
+        ledSync.attach(driver, reason: reason)
+    }
+    func deviceGone() {
+        ledDeviceAttached = false
+        ledSync.detach()  // 진행 중 미리보기도 버린다
+    }
+
+    // MARK: 장치에서 미리보기 (제안 ③)
+
+    var previewAvailability: LEDPreviewPolicy.Availability {
+        LEDPreviewPolicy.availability(deviceAttached: ledDeviceAttached, paused: paused)
+    }
+
+    /// 키 하나에 색을 켠다(Save 없음, 정해진 시간 뒤 목표로 복귀). 쓸 수 없으면 false.
+    @discardableResult
+    func startLEDPreview(keyId: Int, color: RGB) -> Bool {
+        guard previewAvailability.isReady else { return false }
+        return ledSync.startPreview(keyId: keyId, color: color)
+    }
+
+    /// 진행 중 미리보기를 바로 되돌린다(설정 창 닫힘 등).
+    func cancelLEDPreview(reason: String) { ledSync.cancelPreview(reason: reason) }
     func turnOffForTermination() async { await ledSync.turnOffForTermination() }
     func shutdown() {
         appMonitor.stop()
+        ledDeviceAttached = false
         ledSync.detach()
     }
 
