@@ -208,6 +208,7 @@ final class SettingsModel {
     /// 창이 실제로 보이게 됐을 때(처음 열림, 다시 열림, 최소화 해제). draft는 없을 때만 새로 만든다.
     func windowShown() {
         Self.current = self
+        ActivationPolicyController.settingsWindowShown()
         coordinator.settingsWindowOpen = true
         coordinator.onKeyFound = { [weak self] id in self?.keyFound(id) }
         if draft == nil {
@@ -229,6 +230,7 @@ final class SettingsModel {
 
     /// 창이 닫힘: draft를 버린다(저장 여부는 닫기 전에 이미 물었다).
     func windowClosed() {
+        ActivationPolicyController.settingsWindowClosed()
         coordinator.settingsWindowOpen = false
         coordinator.onKeyFound = nil
         coordinator.cancelLEDPreview(reason: "설정 창 닫힘")

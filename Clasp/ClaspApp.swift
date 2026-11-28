@@ -11,6 +11,17 @@ import SwiftUI
 /// 종료 시 24키 LED를 끄기 위해(D6) 종료를 잠시 미룬다. willTerminate 뒤에는 비동기 쓰기가 끝나기 전에 프로세스가 끝난다.
 @MainActor
 final class ClaspAppDelegate: NSObject, NSApplicationDelegate {
+    /// Dock 아이콘 클릭(설정 창이 열려 .regular인 동안만 있다): 최소화된 설정 창을 다시 보인다.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let window = SettingsModel.current?.window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            return false
+        }
+        return true
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Q4: 설정 창에 저장하지 않은 변경이 있으면 종료 전에 묻는다. 취소·저장 실패면 종료하지 않는다.
         if let settings = SettingsModel.current, settings.hasChanges, settings.window != nil {

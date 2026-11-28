@@ -819,3 +819,9 @@ aae8fdd
 - 사용자가 알린 점: 설정 창이 ⌘Tab(앱 전환기)에 나타나지 않음. 원인: Clasp는 LSUIElement(Dock 아이콘 없음, N1) 앱이라 앱 전환기에 나오지 않는다(macOS 동작). 바꾸려면 설정 창이 열린 동안만 활성화 정책을 .regular로 바꾸는 등 N1과 관계된 설계 결정이 필요 → 사용자에게 물음
 - P7e 사용자 확인 완료
 - 2026-11-28 사용자 결정: 설정 창이 열린 동안만 일반 앱(.regular)으로 바꿔 ⌘Tab·Dock에 나오게 하고, 창을 닫으면 메뉴바 앱(.accessory)으로 돌아간다(N1 예외. 설계 문구는 Chat에서 고침) → 수정 진행(P7e-review-2)
+
+### P7e 수정: 설정 창이 열린 동안 ⌘Tab·Dock에 표시
+- 한 일: `ActivationPolicyController`(UI/ActivationPolicyController.swift)가 활성화 정책을 바꾸는 유일한 곳. `SettingsModel.windowShown` → .regular, `windowClosed` → 다음 런루프에서 .accessory(창이 닫힌 뒤라 다른 앱 포커스를 빼앗지 않음, 그 사이 창이 다시 보이면 유지). 기존 NSApp.activate 흐름은 그대로. LSUIElement 그대로
+- 정한 것: 최소화는 .regular 유지(Dock에서 다시 열 수 있게). Dock 아이콘 클릭(`applicationShouldHandleReopen`)은 최소화된 설정 창을 다시 보이고 앞으로 냄. 앱 메뉴 막대는 .regular인 동안 시스템 기본 메뉴(종료 ⌘Q → 기존 applicationShouldTerminate 흐름)가 나옴. Dock 아이콘 이미지는 손대지 않음
+- 확인: 빌드·테스트 통과. 실행 로그 `활성화 정책 regular 설정 성공`(창 열림) → `설정 창 닫힘` → `활성화 정책 accessory 설정 성공`. config.json 해시 작업 전후 같음, PID로 종료. lsappinfo 출력은 이 환경에서 NULL이라 판단 근거로 못 씀
+- 못 한 것: ⌘Tab 목록 직접 확인, .regular 상태에서 실행해 보기(②) 실행, Dock 클릭 재열기, 종료 질문 겹침(코드상 종료 흐름은 변경 없음). 사용자 확인 필요
