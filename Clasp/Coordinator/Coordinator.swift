@@ -190,6 +190,10 @@ final class Coordinator {
 
     /// 진행 중 미리보기를 바로 되돌린다(설정 창 닫힘 등).
     func cancelLEDPreview(reason: String) { ledSync.cancelPreview(reason: reason) }
+
+    /// LED 재동기화 요청(6.4): 전체 목표를 다시 계산해 바뀐 키만 쓴다. Save 없음(D4).
+    /// LED 효과 시험·pressFlash 시험(P7f) 등 진단 쓰기 뒤 목표 상태로 되돌릴 때 쓴다(시험한 키는 ledState가 시험값이라 복구 대상).
+    func requestLEDResync() { ledSync.requestAll(reason: "재동기화 요청(LED 효과 시험 복구)") }
     func turnOffForTermination() async { await ledSync.turnOffForTermination() }
     func shutdown() {
         appMonitor.stop()

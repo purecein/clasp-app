@@ -22,8 +22,8 @@ public final class SayoDevice6x4F: KeypadDevice {
     public private(set) var state: KeypadConnectionState = .disconnected {
         didSet { if oldValue != state { onChange?() } }
     }
-    /// 장치에 마지막으로 쓴 값(6.2). 연결 때 읽은 값은 넣지 않는다(읽은 프레임은 ledFrames에 쓰기 바탕으로만 보관).
-    public private(set) var ledState: [Int: RGB] = [:]
+    /// 장치에 마지막으로 쓴 값(6.2, 6.3). (색, 효과) `LEDState`. 연결 때 읽은 값은 넣지 않는다(읽은 프레임은 ledFrames에 쓰기 바탕으로만 보관).
+    public private(set) var ledState: [Int: LEDState] = [:]
     public private(set) var writeWarning: String? {
         didSet { if oldValue != writeWarning { onChange?() } }
     }
@@ -216,7 +216,14 @@ public final class SayoDevice6x4F: KeypadDevice {
         ledFrames[keyID].map(Self.color(of:))
     }
 
+    /// LED 한 키 쓰기(색만). 효과는 steady(켜짐 유지)로 쓴다(하위 호환, P7f). Save 없음(D4).
     public func setLED(keyID: Int, color: RGB) async throws {
+        try await setLED(keyID: keyID, color: color, effect: .steady)
+    }
+
+    /// LED 한 키 쓰기(색 + 효과 F17, P7f). 보관 프레임(없으면 읽기) → RGB+효과 패치 → 체크섬 → 쓰기 → 에코 확인(1회 재시도, 6.6).
+    /// 한 직렬 블록(직렬 큐 하나)에서 읽기-수정-쓰기 전체를 한다. Save 없음(D4). 대상 외 바이트·[23] 상위 등은 읽은 값 그대로(F6).
+    public func setLED(keyID: Int, color: RGB, effect: DeviceLEDEffect) async throws {
         guard let channel, state == .ready else { throw KeypadDeviceError.notReady }
         guard (0..<keyCount).contains(keyID) else { throw KeypadDeviceError.invalidKeyID(keyID) }
         do {
@@ -228,7 +235,7 @@ public final class SayoDevice6x4F: KeypadDevice {
                 } else {
                     base = try await readLED(keyID, io)
                 }
-                let patched = try FrameCodec.patchLED(base, red: color.red, green: color.green, blue: color.blue)
+                let patched = try FrameCodec.patchLEDAndEffect(base, red: color.red, green: color.green, blue: color.blue, effect: effect)
                 do {
                     try await writeWithEcho(patched, io)
                 } catch {
@@ -238,7 +245,7 @@ public final class SayoDevice6x4F: KeypadDevice {
                     throw error
                 }
                 ledFrames[keyID] = try FrameCodec.parseConfigResponse(patched)
-                ledState[keyID] = color
+                ledState[keyID] = LEDState(color: color, effect: effect)
             }
             writeWarning = nil
         } catch let error as FrameError {
@@ -253,10 +260,19 @@ public final class SayoDevice6x4F: KeypadDevice {
         }
     }
 
-    /// 24키 전부 끈다(000000). Save 없음.
+    /// 24키 전부 끈다(steady + 000000). Save 없음.
     public func setAllLEDsOff() async throws {
         for key in 0..<keyCount {
             try await setLED(keyID: key, color: .off)
+        }
+    }
+
+    /// LED 프레임 한 키 읽기(섹션 0x11, 읽기만. 쓰기·Save 없음, 6.6 직렬 큐). 진단용. 보관 프레임(ledFrames)은 바꾸지 않는다.
+    public func readLEDFrame(keyID: Int) async throws -> ConfigResponse {
+        guard let channel, state == .ready else { throw KeypadDeviceError.notReady }
+        guard (0..<keyCount).contains(keyID) else { throw KeypadDeviceError.invalidKeyID(keyID) }
+        return try await channel.serial { io in
+            try await readLED(keyID, io)
         }
     }
 

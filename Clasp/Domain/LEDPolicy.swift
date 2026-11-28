@@ -36,13 +36,15 @@ enum LEDPolicy {
         return result
     }
 
-    /// 목표와 장치에 마지막으로 쓴(읽은) 값이 다른 키(오름차순). 값이 없는 키(무효화 상태)는 바뀐 것으로 본다.
+    /// 목표와 장치에 마지막으로 쓴 값이 다른 키(오름차순). 값이 없는 키(무효화 상태)는 바뀐 것으로 본다.
+    /// 목표는 색만 계산하고(P7f 아직 효과 연결 없음) steady로 쓴다. 비교는 **색+효과**를 함께 본다(6.3, P7f):
+    /// 현재 효과가 `DeviceLEDEffect.steady`가 아니거나 색이 다르면 바뀐 것으로 본다.
     /// `among`이 있으면 그 키 안에서만 고른다.
-    static func changedKeys(target: [Int: RGB], current: [Int: RGB], among: Set<Int>? = nil) -> [Int] {
+    static func changedKeys(target: [Int: RGB], current: [Int: LEDState], among: Set<Int>? = nil) -> [Int] {
         target.keys.sorted().filter { key in
             if let among, !among.contains(key) { return false }
-            guard let now = current[key] else { return true }
-            return now != target[key]
+            guard let now = current[key], let wanted = target[key] else { return true }
+            return now != LEDState(color: wanted, effect: .steady)  // 목표는 색 + steady
         }
     }
 

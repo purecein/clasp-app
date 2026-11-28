@@ -22,6 +22,14 @@ public enum FrameIndex {
     public static let section = 5
     /// [6] Key ID
     public static let keyID = 6
+    /// [23] LED 효과 필드: 하위 4비트 Light Mode, 상위 4비트(속도 2비트·Color Mode 등) 보존 (F17)
+    public static let ledLightMode = 23
+    /// [24] LED 효과 필드: Trigger Event (F17)
+    public static let ledTriggerEvent = 24
+    /// [25] LED 효과 필드: 켜짐 시간, 8ms 단위 (F17)
+    public static let ledOnTime = 25
+    /// [26] LED 효과 필드: 꺼짐 시간, 8ms 단위 (F17)
+    public static let ledOffTime = 26
     /// [27][28][29] LED 프레임의 R, G, B (F7)
     public static let ledRed = 27
     public static let ledGreen = 28
@@ -163,6 +171,50 @@ public enum FrameCodec {
         f[FrameIndex.ledRed] = red
         f[FrameIndex.ledGreen] = green
         f[FrameIndex.ledBlue] = blue
+        return try sealed(f)
+    }
+
+    /// LED 응답에서 효과 필드(F17)를 읽는다. [23] 하위 4비트 Light Mode(상위 4비트는 제외), [24] Trigger, [25] 켜짐, [26] 꺼짐 시간.
+    /// 대상 외 바이트는 건드리지 않는다(F6). 섹션이 0x11이 아니면 오류.
+    public static func ledEffect(of response: ConfigResponse) throws(FrameError) -> DeviceLEDEffect {
+        guard response.section == FrameConstant.sectionLED else {
+            throw .wrongSection(expected: FrameConstant.sectionLED, actual: response.section)
+        }
+        let b = response.bytes
+        return DeviceLEDEffect(
+            lightMode: b[FrameIndex.ledLightMode] & 0x0f,
+            trigger: b[FrameIndex.ledTriggerEvent],
+            onTime: b[FrameIndex.ledOnTime],
+            offTime: b[FrameIndex.ledOffTime]
+        )
+    }
+
+    /// LED 응답에 RGB와 효과 필드(F17)를 한 번에 패치하고 체크섬을 다시 계산한 프레임. 섹션이 0x11이 아니면 오류.
+    ///
+    /// - RGB [27][28][29] ← red/green/blue.
+    /// - [23] 하위 4비트 ← effect.lightMode, [23] 상위 4비트(속도·Color Mode 등)는 읽은 값 그대로 둔다(F6, F17).
+    /// - [24] ← effect.trigger.
+    /// - [25][26]은 effect.onTime/offTime이 있을 때만 바꾸고, nil이면 읽은 값 그대로 둔다(보존).
+    /// - 그 밖의 바이트(의미 모르는 필드 포함)는 읽은 값 그대로 둔다(F6). steady는 Light Mode0/Trigger0, 끔은 +000000.
+    public static func patchLEDAndEffect(
+        _ response: ConfigResponse,
+        red: UInt8,
+        green: UInt8,
+        blue: UInt8,
+        effect: DeviceLEDEffect
+    ) throws(FrameError) -> [UInt8] {
+        guard response.section == FrameConstant.sectionLED else {
+            throw .wrongSection(expected: FrameConstant.sectionLED, actual: response.section)
+        }
+        var f = response.bytes
+        f[FrameIndex.ledRed] = red
+        f[FrameIndex.ledGreen] = green
+        f[FrameIndex.ledBlue] = blue
+        let lightModeByte = f[FrameIndex.ledLightMode]
+        f[FrameIndex.ledLightMode] = (lightModeByte & 0xf0) | (effect.lightMode & 0x0f)
+        f[FrameIndex.ledTriggerEvent] = effect.trigger
+        if let onTime = effect.onTime { f[FrameIndex.ledOnTime] = onTime }
+        if let offTime = effect.offTime { f[FrameIndex.ledOffTime] = offTime }
         return try sealed(f)
     }
 

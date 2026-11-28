@@ -93,7 +93,7 @@ struct LEDPreviewTests {
     @Test func switchingKeysChangesBothKeys() {
         let preview = LEDPreview(keyId: 5, color: blue, effect: nil, until: t0)
         let target = LEDPolicy.target(bindings: [], running: [], keyCount: 24, preview: preview)
-        let current: [Int: RGB] = [3: red, 5: .off]  // 3번이 앞 미리보기로 켜져 있음
+        let current: [Int: LEDState] = [3: LEDState(color: red, effect: .steady), 5: .off]  // 3번이 앞 미리보기로 켜져 있음
         #expect(LEDPolicy.changedKeys(target: target, current: current, among: [3, 5]) == [3, 5])
     }
 

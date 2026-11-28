@@ -14,6 +14,15 @@ private func bytes(_ hex: String) -> [UInt8] {
     hex.split(separator: " ").map { UInt8($0, radix: 16)! }
 }
 
+/// hidprobe2.swift seal()을 그대로 옮긴 것(출처: docs/reference/hidprobe2.swift, "캡처로 확인한 체크섬 규칙", F5).
+private func hidprobe2Seal(_ f: inout [UInt8]) {
+    var lo = 0x21, hi = 0x12
+    for i in 3..<63 { if i % 2 == 1 { lo += Int(f[i]) } else { hi += Int(f[i]) } }
+    hi += lo >> 8
+    f[1] = UInt8(lo & 0xff)
+    f[2] = UInt8(hi & 0xff)
+}
+
 private enum Captured {
     /// 제품명 읽기 요청(`12 26 1e 04 0c 01`)의 응답. [3]=0x34, UTF-16LE "SayoDevice 6x4F"가 [7]부터.
     static let productNameResponse = bytes("12 8a 23 34 0c 01 00 53 00 61 00 79 00 6f 00 44 00 65 00 76 00 69 00 63 00 65 00 20 00 36 00 78 00 34 00 46 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00")
@@ -120,6 +129,187 @@ struct CapturedFrameTests {
     @Test func echoOfCapturedWriteIsByteEqual() {
         #expect(FrameCodec.isEcho(sent: Captured.led20WrittenFF0000, received: Captured.led20WrittenFF0000))
         #expect(!FrameCodec.isEcho(sent: Captured.led20WrittenFF0000, received: Captured.led20Response))
+    }
+
+    // MARK: P7f 효과 필드 F17 (실측 LED 프레임 + 대상 바이트만 바꾼 변형, F6·F17, F5 체크섬)
+    // 출처: 사전 확인 3-1 Key ID 20 LED 응답(실측 `12 d3 13 3c 00 11 14 01 … 01 64 64 12 34 56 …`),
+    // 이 파일 `Captured.led20Response`. F17 값표 자체로 프레임을 지어내지 않는다. 변형은 대상 바이트만 바꾼다.
+
+    /// `Captured.led20Response`에서 `mutate`로 **대상 바이트만** 바꾼 응답(섹션·Key ID 유지). 체크섬은 검증하지 않는다.
+    private func ledResponse(_ mutate: (inout [UInt8]) -> Void = { _ in }) -> ConfigResponse {
+        var f = Captured.led20Response
+        mutate(&f)
+        return ConfigResponse(section: FrameConstant.sectionLED, keyID: 20, bytes: f)
+    }
+
+    /// `out`이 `base`와 `allowed`(체크섬 [1][2] 포함) 밖 인덱스에서 모두 같은지.
+    private func expectUnchangedExcept(_ out: [UInt8], _ base: [UInt8], allowed: Set<Int>) {
+        for i in 0..<FrameConstant.length where !allowed.contains(i) {
+            #expect(out[i] == base[i], "인덱스 \(i)")
+        }
+    }
+
+    /// hidprobe2 seal() 결과와 같은 체크섬인지(F5).
+    private func expectSealedLikeHidprobe2(_ out: [UInt8]) {
+        #expect(FrameCodec.isChecksumValid(out))
+        var cleared = out
+        cleared[1] = 0; cleared[2] = 0
+        var expected = cleared
+        hidprobe2Seal(&expected)
+        #expect(out == expected)
+    }
+
+    // FrameCodec.ledEffect(of:) — 실측 Key ID 20 프레임으로 효과 필드를 읽는다(F17).
+    @Test func ledEffectReadsMeasuredKeyID20Frame() throws {
+        let r = try FrameCodec.parseConfigResponse(Captured.led20Response)
+        // [24]~[26] = 01 64 64 (사전 확인 3-1, 실측)
+        #expect(Captured.led20Response[24] == 0x01 && Captured.led20Response[25] == 0x64 && Captured.led20Response[26] == 0x64)
+        let e = try FrameCodec.ledEffect(of: r)
+        // [24] Trigger Event = 1(Press Light Up). 실측 [23]=00 → Light Mode Static(0). on=0x64 off=0x64(8ms).
+        #expect(e.trigger == 1)
+        #expect(e.onTime == 0x64)
+        #expect(e.offTime == 0x64)
+        // [23] 하위 4비트 Light Mode. 실측 [23]=0x00 → 0. (상위 4비트는 제외)
+        #expect(e.lightMode == 0)
+        // RGB [27][28][29] 읽기(F7, 실측 12 34 56)
+        #expect(Captured.led20Response[27] == 0x12 && Captured.led20Response[28] == 0x34 && Captured.led20Response[29] == 0x56)
+    }
+
+    // [23] 하위 4비트 Light Mode vs 상위 비트(속도·Color Mode 등): 읽기는 하위만, 상위는 무시(F17).
+    @Test func ledEffectReadsLightModeLowerNibbleOnly() throws {
+        func lm(_ byte23: UInt8) throws -> UInt8 {
+            try FrameCodec.ledEffect(of: ledResponse { $0[23] = byte23 }).lightMode
+        }
+        // 실측 [23]=0x00
+        #expect(try lm(0x00) == 0)
+        // 하위 4비트가 Light Mode
+        #expect(try lm(0x01) == 1)   // Indicator 1
+        #expect(try lm(0x03) == 3)   // Breathing Once 3
+        #expect(try lm(0x08) == 8)   // Blink 8
+        #expect(try lm(0x09) == 9)   // Blink Once 9
+        #expect(try lm(0x0E) == 14)  // Fade out 14
+        #expect(try lm(0x0F) == 15)  // Fade In 15
+        // 상위 4비트(속도 등)는 제외
+        #expect(try lm(0x10) == 0)
+        #expect(try lm(0x80) == 0)
+        #expect(try lm(0xF0) == 0)
+        #expect(try lm(0xA3) == 3)   // 상위 A 제외, 하위 3
+        #expect(try lm(0x58) == 8)   // 상위 5 제외, 하위 8
+    }
+
+    // 섹션 0x10(키 매핑)이면 wrongSection. (실측 키 매핑 응답 `Captured.keyMapping20Response`.)
+    @Test func ledEffectRejectsKeyMappingSection() throws {
+        let mapping = try FrameCodec.parseConfigResponse(Captured.keyMapping20Response)
+        #expect(throws: FrameError.wrongSection(expected: 0x11, actual: 0x10)) {
+            try FrameCodec.ledEffect(of: mapping)
+        }
+    }
+
+    // FrameCodec.patchLEDAndEffect(...) — RGB+효과 패치 + 체크섬 재계산, 대상 외 바이트 모두 불변(F6, F17, F5).
+
+    /// steady(Light Mode0 / Trigger0): 대상 외 바이트 불변 + [23] 상위4 보존 + [25][26](nil)보존 + 체크섬 재계산.
+    @Test func patchLEDAndEffectSteadyLM0Trigger0KeepsNonTargetsAndReseals() throws {
+        let base = try FrameCodec.parseConfigResponse(Captured.led20Response)
+        let out = try FrameCodec.patchLEDAndEffect(base, red: 0xff, green: 0x00, blue: 0x00, effect: .steady)
+        // steady: Light Mode Static(0), Trigger None(0)
+        #expect(out[23] & 0x0f == 0)
+        #expect(out[24] == 0)
+        // [23] 상위 4비트(속도·Color Mode 등) 읽은 값 그대로
+        #expect(out[23] & 0xf0 == Captured.led20Response[23] & 0xf0)
+        // [25][26] nil=보존
+        #expect(out[25] == Captured.led20Response[25] && out[26] == Captured.led20Response[26])
+        // RGB [27][28][29] 패치
+        #expect(out[27] == 0xff && out[28] == 0x00 && out[29] == 0x00)
+        // 대상 외 모든 바이트 불변. 대상 = 체크섬[1][2] + [23][24] + RGB[27][28][29] (steady, on/off nil이라 [25][26] 제외)
+        expectUnchangedExcept(out, Captured.led20Response, allowed: [1, 2, 23, 24, 27, 28, 29])
+        // F5 체크섬 재계산(hidprobe2 seal 과 같은 결과)
+        expectSealedLikeHidprobe2(out)
+    }
+
+    /// steady + RGB 패치로 이미 캡처된 쓰기 프레임과 동일(가능 범위): 실측 쓰기 `led20WrittenFF0000`.
+    /// 캡처된 쓰기는 patchLED(RGB만)로 만든 것이라 [24]=1(실측 trigger)을 유지한다. effect trigger=1/LM0 + on/off nil로 같은 바이트를 만든다.
+    @Test func patchLEDAndEffectReproducesCapturedWrittenFrame() throws {
+        let base = try FrameCodec.parseConfigResponse(Captured.led20Response)
+        // 실측 캡처 `led20WrittenFF0000`은 [24]=1 을 유지하며 RGB만 ff0000 으로 바꾼 프레임. steady(trigger0)가 아니라 trigger=1.
+        let effect = DeviceLEDEffect(lightMode: 0, trigger: 1, onTime: nil, offTime: nil)
+        let out = try FrameCodec.patchLEDAndEffect(base, red: 0xff, green: 0x00, blue: 0x00, effect: effect)
+        #expect(out == Captured.led20WrittenFF0000)
+        // 대상 외 바이트 불변 + 체크섬
+        expectUnchangedExcept(out, Captured.led20Response, allowed: [1, 2, 23, 24, 27, 28, 29])
+        expectSealedLikeHidprobe2(out)
+    }
+
+    /// blink(Light Mode8 / Trigger0 + 켜짐·꺼짐 시간 [25][26]): 대상만 바꾸고 [23] 상위4 보존 + 체크섬 재계산.
+    @Test func patchLEDAndEffectBlinkLM8Trigger0WithOnOffTimes() throws {
+        let base = try FrameCodec.parseConfigResponse(Captured.led20Response)
+        let effect = DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: 50, offTime: 70)
+        let out = try FrameCodec.patchLEDAndEffect(base, red: 0x12, green: 0x34, blue: 0x56, effect: effect)
+        #expect(out[23] & 0x0f == 8)        // Light Mode Blink 8
+        #expect(out[24] == 0)               // Trigger None
+        #expect(out[25] == 50)              // 켜짐 시간
+        #expect(out[26] == 70)              // 꺼짐 시간
+        #expect(out[23] & 0xf0 == Captured.led20Response[23] & 0xf0)  // [23] 상위4 보존
+        // RGB 같은 값 재패치
+        #expect(out[27] == 0x12 && out[28] == 0x34 && out[29] == 0x56)
+        expectUnchangedExcept(out, Captured.led20Response, allowed: [1, 2, 23, 24, 25, 26, 27, 28, 29])
+        expectSealedLikeHidprobe2(out)
+    }
+
+    /// [23] 하위 4비트만 바꾸고 상위 4비트 보존. 입력은 실측 프레임에서 [23]만 바꾼 변형.
+    @Test func patchLEDAndEffectChangesOnlyLightModeLowerNibblePreservingUpper4() throws {
+        // 실측 [23]=00 에서 [23]만 0xA5(상위 A·하위 5)로 바꾼 변형
+        let base = ledResponse { $0[23] = 0xA5 }
+        let effect = DeviceLEDEffect(lightMode: 3, trigger: 0)  // on/off nil 보존
+        let out = try FrameCodec.patchLEDAndEffect(base, red: 0x12, green: 0x34, blue: 0x56, effect: effect)
+        #expect(out[23] == 0xA3)            // 상위 A 보존, 하위 →3
+        #expect(out[23] & 0xf0 == 0xA0)
+        #expect(out[23] & 0x0f == 3)
+        // [24] trigger, RGB 같은 값. 대상 외(체크섬 포함 외) 불변.
+        expectUnchangedExcept(out, base.bytes, allowed: [1, 2, 23, 24, 27, 28, 29])
+        expectSealedLikeHidprobe2(out)
+    }
+
+    /// [25][26] nil=읽은 값 보존 vs 값=변경. 입력은 실측 프레임([25][26]=0x64 0x64).
+    @Test func patchLEDAndEffectOnOffTimeNilPreservesValueSetsOtherwise() throws {
+        let base = try FrameCodec.parseConfigResponse(Captured.led20Response)  // [25]=0x64 [26]=0x64
+        func patch(_ effect: DeviceLEDEffect) throws -> [UInt8] {
+            try FrameCodec.patchLEDAndEffect(base, red: 0x12, green: 0x34, blue: 0x56, effect: effect)
+        }
+        // nil = 보존
+        let preserveBoth = try patch(DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: nil, offTime: nil))
+        #expect(preserveBoth[25] == 0x64 && preserveBoth[26] == 0x64)
+        // onTime만 값 → [25]변경 [26]보존
+        let onOnly = try patch(DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: 30, offTime: nil))
+        #expect(onOnly[25] == 30 && onOnly[26] == 0x64)
+        // offTime만 값 → [25]보존 [26]변경
+        let offOnly = try patch(DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: nil, offTime: 90))
+        #expect(offOnly[25] == 0x64 && offOnly[26] == 90)
+        // 둘 다 값
+        let both = try patch(DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: 30, offTime: 90))
+        #expect(both[25] == 30 && both[26] == 90)
+        // 대상 외 불변 + 체크섬(둘 다 값 경우)
+        expectUnchangedExcept(both, Captured.led20Response, allowed: [1, 2, 23, 24, 25, 26, 27, 28, 29])
+        expectSealedLikeHidprobe2(both)
+    }
+
+    /// RGB 패치([27][28][29]). 대상 외 바이트 전부 불변 + 체크섬.
+    @Test func patchLEDAndEffectPatchesRGBOnlyTargetsAndReseals() throws {
+        let base = try FrameCodec.parseConfigResponse(Captured.led20Response)
+        let out = try FrameCodec.patchLEDAndEffect(base, red: 0xAA, green: 0xBB, blue: 0xCC, effect: .steady)
+        #expect(out[27] == 0xAA && out[28] == 0xBB && out[29] == 0xCC)
+        // RGB 외 효과 대상도 steady로 설정됨. 나머지 모든 바이트 불변.
+        expectUnchangedExcept(out, Captured.led20Response, allowed: [1, 2, 23, 24, 27, 28, 29])
+        expectSealedLikeHidprobe2(out)
+        // 원본 배열은 바뀌지 않음(값 타입)
+        #expect(base.bytes == Captured.led20Response)
+    }
+
+    /// 섹션 0x10(키 매핑)이면 wrongSection.
+    @Test func patchLEDAndEffectRejectsKeyMappingSection() throws {
+        let mapping = try FrameCodec.parseConfigResponse(Captured.keyMapping20Response)
+        #expect(throws: FrameError.wrongSection(expected: 0x11, actual: 0x10)) {
+            try FrameCodec.patchLEDAndEffect(mapping, red: 1, green: 2, blue: 3, effect: .steady)
+        }
     }
 
     // MARK: 응답 대응(ResponseMatch)

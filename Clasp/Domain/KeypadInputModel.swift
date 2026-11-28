@@ -60,6 +60,31 @@ final class KeypadInputModel {
     var ledTestKeyID = 20
     var ledTestColor = LEDTestColor.all[0]
 
+    // P7f LED 효과 시험 입력(개발 메뉴, #if DEBUG). 효과 값은 장치 프레임 값 그대로(F17).
+    /// Light Mode [23] 하위 4비트, 0...15(F17 표 값). [23] 상위(속도)는 보존.
+    var ledTestLightMode: UInt8 = 0
+    /// Trigger Event [24], 0...8(F17 표 값).
+    var ledTestTrigger: UInt8 = 0
+    /// 켜짐 시간 [25], 8ms 단위 0...255.
+    var ledTestOnTime: UInt8 = DeviceLEDEffect.blinkOnTime
+    /// 꺼짐 시간 [26], 8ms 단위 0...255.
+    var ledTestOffTime: UInt8 = DeviceLEDEffect.blinkOffTime
+    /// 직접 입력 색 RRGGBB. 비어 있거나 형식이 맞지 않으면 선택 팔레트(`ledTestColor`) 색을 쓴다.
+    var ledTestCustomHex = ""
+
+    // P7f pressFlash 후보 시험 입력(개발 메뉴, #if DEBUG).
+    /// 시험할 키(Key ID).
+    var pressFlashKeyID = 20
+    /// 현재 pressFlash 후보 인덱스(0부터, 순환). `PressFlashCandidate.all` 기준.
+    private(set) var pressFlashIndex = 0
+    /// pressFlash 시험 결과 한 줄(메뉴 표시).
+    private(set) var pressFlashResult = "아직 쓰기 안 함"
+
+    /// pressFlash 후보 8개(D14 P7f 순서, 순수). 메뉴 표시용.
+    var pressFlashCandidates: [PressFlashCandidate] { PressFlashCandidate.all }
+    /// 현재 pressFlash 후보(순환).
+    var pressFlashCurrent: PressFlashCandidate? { PressFlashCandidate.current(at: pressFlashIndex) }
+
     @ObservationIgnored let transport: HIDTransport
     @ObservationIgnored let catalog: DeviceCatalog
     @ObservationIgnored private let suppressor: EventSuppressor
@@ -191,6 +216,124 @@ final class KeypadInputModel {
             Logger.led.info("LED 전부 끄기 \(self.ledTestResult, privacy: .public)")
             refresh()
         }
+    }
+
+    // MARK: P7f LED 효과 진단(개발용, #if DEBUG, 폴링 없음, Save 없음, 직렬 큐·에코 경로)
+
+    /// "LED 프레임 읽기": 키 하나(Key ID) 또는 24키 전부의 LED 프레임을 읽기만 해서 **led** 로그에 남긴다(63바이트 + [23]~[29] 파싱).
+    /// 읽기만 하며 장치 쓰기·Save는 없다. 같은 직렬 큐 경로를 쓴다. `allKeys`면 24키 전부.
+    func readLEDFrames(allKeys: Bool) {
+        guard let driver else {
+            ledTestResult = "장치 준비 안 됨"
+            return
+        }
+        let keys = allKeys ? Array(0..<driver.keyCount) : [ledTestKeyID]
+        Task {
+            var ok = 0
+            for key in keys {
+                do {
+                    let response = try await driver.readLEDFrame(keyID: key)
+                    ok += 1
+                    let line = Self.ledFrameLogLine(keyID: key, response: response)
+                    Logger.led.info("\(line, privacy: .public)")
+                } catch {
+                    Logger.led.error("LED 프레임 읽기 실패 keyID=\(key, privacy: .public): \(String(describing: error), privacy: .public)")
+                }
+            }
+            ledTestResult = "LED 프레임 읽기 \(ok)/\(keys.count)개 (led 로그 확인)"
+            Logger.led.info("LED 프레임 읽기 \(ok, privacy: .public)/\(keys.count, privacy: .public)개")
+            refresh()
+        }
+    }
+
+    /// "LED 효과 시험": Key ID, 색(RRGGBB 직접 입력 또는 기존 팔레트), Light Mode(F17 표 값), Trigger(0~8), 켜짐·꺼짐 시간(8ms 단위)을 입력해 그 키에 쓴다.
+    /// Save 없음. 직렬 큐·에코·재시도 경로. 시험한 키는 ledState가 시험값이 되어 **다음 동기화(6.4) 때 목표 상태로 돌아간다**
+    /// (ledState 비교에 효과 포함). 지금 되돌리려면 `requestLEDResync()`. 결과 한 줄.
+    func runLEDEffectTest() {
+        let key = ledTestKeyID
+        let color = effectiveLEDTestColor
+        let effect = DeviceLEDEffect(lightMode: ledTestLightMode, trigger: ledTestTrigger, onTime: ledTestOnTime, offTime: ledTestOffTime)
+        guard let driver else {
+            ledTestResult = "장치 준비 안 됨"
+            return
+        }
+        Task {
+            do {
+                try await driver.setLED(keyID: key, color: color, effect: effect)
+                ledTestResult = "Key ID \(key) 색=\(color.hex) LightMode=\(effect.lightMode) Trigger=\(effect.trigger) on=\(effect.onTime.map { String($0) } ?? "-") off=\(effect.offTime.map { String($0) } ?? "-") 성공(Save 없음, 다음 동기화 때 목표 복구)"
+            } catch {
+                ledTestResult = "Key ID \(key) 효과 시험 실패: \(error)"
+            }
+            Logger.led.info("LED 효과 시험 \(self.ledTestResult, privacy: .public)")
+            refresh()
+        }
+    }
+
+    /// 재동기화 요청(6.4): 시험으로 바꾼 키를 목표 상태로 되돌린다. Save 없음.
+    func requestLEDResync() { coordinator.requestLEDResync() }
+
+    /// 직접 입력 RRGGBB가 유효하면 그 색, 아니면 선택 팔레트 색.
+    var effectiveLEDTestColor: RGB {
+        let hex = ledTestCustomHex.trimmingCharacters(in: .whitespaces)
+        if !hex.isEmpty, let color = RGB(hex: hex) { return color }
+        return ledTestColor.color
+    }
+
+    /// "pressFlash 후보 순서대로 쓰기": 현재 pressFlash 후보를 고른 키에 쓴다(현재 켜짐 색 유지, 속도 비트 보존, on/off 현재값/기본 보존, Save 없음, 매 쓰기 에코 확인).
+    /// 시험한 키는 다음 동기화(6.4) 때 목표 상태로 돌아간다. 결과 한 줄.
+    func pressFlashWriteCurrent() { writePressFlashCandidate() }
+
+    /// "다음 후보": 다음 pressFlash 후보로 순환하고 그 조합을 고른 키에 쓴다(순환, Save 없음).
+    func pressFlashNext() {
+        pressFlashIndex = PressFlashCandidate.advanced(pressFlashIndex, by: 1, count: PressFlashCandidate.all.count)
+        writePressFlashCandidate()
+    }
+
+    private func writePressFlashCandidate() {
+        let key = pressFlashKeyID
+        guard let driver, let candidate = pressFlashCurrent else {
+            pressFlashResult = "장치 준비 안 됨"
+            return
+        }
+        let effect = candidate.effect
+        Task {
+            // 현재 켜짐 색 유지(000000으로 덮어쓰지 않음). setLED는 RGB를 항상 패치하므로 실제 켜진 색을 그대로 다시 쓴다.
+            // 색 출처: 마지막 쓴 색(ledState) → 보관 프레임 색(storedLEDColor) → 장치에서 다시 읽은 색(readLEDFrame). 끝내 확인 불가면 쓰지 않는다.
+            guard let color = await Self.currentOnColor(driver: driver, key: key) else {
+                pressFlashResult = "\(candidate.number)/\(PressFlashCandidate.all.count) Key ID \(key) 현재 색을 확인할 수 없어 쓰지 않음(000000 덮어쓰기 방지, Save 없음)"
+                Logger.led.info("pressFlash 후보 \(self.pressFlashResult, privacy: .public)")
+                refresh()
+                return
+            }
+            do {
+                try await driver.setLED(keyID: key, color: color, effect: effect)
+                pressFlashResult = "\(candidate.number)/\(PressFlashCandidate.all.count) Key ID \(key) \(candidate.lightModeName)(\(candidate.lightMode)) + \(candidate.triggerName)(\(candidate.trigger)) 쓰기 성공(색 \(color.hex) 유지, Save 없음)"
+            } catch {
+                pressFlashResult = "\(candidate.number)/\(PressFlashCandidate.all.count) Key ID \(key) 쓰기 실패: \(error)"
+            }
+            Logger.led.info("pressFlash 후보 \(self.pressFlashResult, privacy: .public)")
+            refresh()
+        }
+    }
+
+    /// pressFlash 현재 켜짐 색. ledState(마지막 쓴 색) → 보관 프레임 색 → 장치에서 다시 읽은 [27][28][29]. 확인 불가면 nil(쓰지 않음).
+    @MainActor
+    private static func currentOnColor(driver: SayoDevice6x4F, key: Int) async -> RGB? {
+        if let known = driver.ledState[key]?.color ?? driver.storedLEDColor(keyID: key) { return known }
+        guard let response = try? await driver.readLEDFrame(keyID: key) else { return nil }
+        let b = response.bytes
+        return RGB(red: b[FrameIndex.ledRed], green: b[FrameIndex.ledGreen], blue: b[FrameIndex.ledBlue])
+    }
+
+    /// LED 프레임 한 키 로그 줄(63바이트 전체 + [23]~[29] 파싱 + 체크섬).
+    private static func ledFrameLogLine(keyID: Int, response: ConfigResponse) -> String {
+        let b = response.bytes
+        let hex = b.map { String(format: "%02x", $0) }.joined(separator: " ")
+        let effect = try? FrameCodec.ledEffect(of: response)
+        let effectText = effect.map { "LightMode=\($0.lightMode) Trigger=\($0.trigger) on=\($0.onTime.map { String($0) } ?? "-") off=\($0.offTime.map { String($0) } ?? "-")" } ?? "효과 파싱 실패"
+        let rgb = "RGB=\(String(format: "%02X%02X%02X", b[FrameIndex.ledRed], b[FrameIndex.ledGreen], b[FrameIndex.ledBlue]))"
+        let raw23_29 = (23...29).map { String(format: "[%d]=%02x", $0, b[$0]) }.joined(separator: " ")
+        return "LED 프레임 읽기 keyID=\(keyID) 체크섬일치=\(FrameCodec.isChecksumValid(b)) \(raw23_29) \(effectText) \(rgb) 전체 \(hex)"
     }
 
     /// 응답 63바이트를 device 로그에 남기고(제품명·LED·키 매핑), 필요하면 LED 쓰기 1회와 복원을 시험한다.
