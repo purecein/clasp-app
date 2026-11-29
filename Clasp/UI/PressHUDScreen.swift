@@ -34,40 +34,16 @@ nonisolated enum PressHUDScreenPicker {
     }
 }
 
-/// 대상 앱의 가장 앞 창 찾기(Q6).
-///
-/// 방법: CGWindowListCopyWindowInfo(.optionOnScreenOnly). 결과는 앞→뒤 순서이고, 소유 PID(kCGWindowOwnerPID)·bounds·layer·alpha는
-/// 화면 기록 권한 없이 읽을 수 있다(창 제목 kCGWindowName과 화면 이미지만 권한 대상이라 쓰지 않는다). 추가 권한 없음.
-/// layer 0(일반 창)만 보고, 너무 작은 창(툴팁·그림자 조각 등)은 뺀다.
 @MainActor
 enum FrontWindowLocator {
-    static let minimumSide: CGFloat = 64
-
-    /// pids 중 하나가 소유한 가장 앞 창의 AppKit 좌표 사각형. 없으면 nil.
-    static func frontWindowRect(pids: Set<pid_t>) -> CGRect? {
-        guard !pids.isEmpty, let primary = NSScreen.screens.first,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        else { return nil }
-        for w in list {
-            guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pids.contains(pid),
-                  (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
-                  ((w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0,
-                  let dict = w[kCGWindowBounds as String] as? NSDictionary,
-                  let cg = CGRect(dictionaryRepresentation: dict),
-                  cg.width >= minimumSide, cg.height >= minimumSide
-            else { continue }
-            return PressHUDScreenPicker.appKitRect(fromCG: cg, primaryHeight: primary.frame.height)
-        }
-        return nil
-    }
-
     /// 결과에 맞는 화면. 대상 앱 창이 있으면 그 화면, 없으면 마우스가 있는 화면, 그것도 없으면 기본 화면.
-    static func targetScreen(bundleId: String?) -> NSScreen? {
+    static func targetScreen(bundleId: String?, pid: pid_t? = nil) -> NSScreen? {
         let screens = NSScreen.screens
-        var rect: CGRect?
-        if let bundleId {
-            let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).map(\.processIdentifier))
-            rect = frontWindowRect(pids: pids)
+        let pids = pid.map { [$0] } ?? bundleId.map {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0).map(\.processIdentifier)
+        } ?? []
+        let rect = AppMonitor.frontWindowBounds(pids: Set(pids)).flatMap { bounds in
+            screens.first.map { PressHUDScreenPicker.appKitRect(fromCG: bounds, primaryHeight: $0.frame.height) }
         }
         let index = PressHUDScreenPicker.pick(windowRect: rect, screens: screens.map(\.frame), mouse: NSEvent.mouseLocation)
         Logger.ui.info("키 누름 표시 화면: 앱=\(bundleId ?? "-", privacy: .public) 창=\(rect != nil ? "있음" : "없음", privacy: .public) 선택=\(index.map(String.init) ?? "기본", privacy: .public)")

@@ -61,7 +61,9 @@ final class PressHUD {
         hideTask?.cancel()
 
         hosting.rootView = PressHUDView(result: result)
-        let screen = FrontWindowLocator.targetScreen(bundleId: result.appBundleId)
+        let pid: pid_t?
+        if case .appActivated(let activation) = result.outcome { pid = activation.pid } else { pid = nil }
+        let screen = FrontWindowLocator.targetScreen(bundleId: result.appBundleId, pid: pid)
         if let frame = screen?.frame {
             let size = PressHUDConfig.size
             panel.setFrame(CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,

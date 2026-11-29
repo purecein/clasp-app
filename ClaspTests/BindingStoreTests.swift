@@ -146,6 +146,21 @@ struct BindingStoreTests {
         #expect(try parse(String(decoding: JSONEncoder().encode(config.json), as: UTF8.self)).0 == config)
     }
 
+    @Test func activateAppRoundTripsThroughBindingStoreWithoutParameters() throws {
+        let (original, issues) = try parse(Self.example)
+        var config = original
+        #expect(issues.isEmpty)
+        config.devices[0].bindings[0].action = .activateApp
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = BindingStore(fileURL: url)
+        try store.save(config)
+        let loaded = store.load()
+        #expect(loaded.issues.isEmpty)
+        #expect(loaded.config == config)
+        #expect(loaded.config.activeDevice?.binding(forKeyID: 0)?.action?.json == .object(["type": .string("activateApp")]))
+    }
+
     @Test func invalidBindingIsRejectedButFileSurvivesAndIsPreserved() throws {
         let text = """
         { "schemaVersion": 1, "activeDeviceId": "d",

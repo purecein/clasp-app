@@ -12,10 +12,10 @@ import OSLog
 ///
 /// 키 이벤트 처리 순서(D2, D13, Q3, Q5):
 ///  1. 일시 정지 중이면 무시(로그만, 결과를 내보내지 않음 = 키 누름 표시 없음)
-///  2. 설정 창이 열려 있으면 키 찾기만(P7a가 연결. 지금은 settingsWindowOpen이 항상 false)
+///  2. 설정 창이 열려 있으면 키 찾기만
 ///  3. 키를 누른 시점의 최전면 앱(NSWorkspace.frontmostApplication)을 읽는다
 ///  4. PressDecision(순수): 바인딩 없음 → 동작 미지정 → 앱 실행 안 됨 → 앱이 앞에 없음 → 실행
-///  5. 실행이면 앞에 있는 인스턴스의 PID로 ActionExecutor. 대상 앱을 앞으로 가져오지 않는다(D2).
+///  5. D2 동작은 앞에 있는 인스턴스의 PID로 전송하고, 앱 열기(D15)는 ActionExecutor를 통해 AppActivator에 맡긴다.
 ///  6. 결과(KeyPressResult)를 action 로그에 남기고 키 누름 표시(PressHUD)로 보낸다. 표시를 끈 경우(ui.pressHud false)에만 실행 실패를 알림(FailureNotifier)으로 알린다.
 @MainActor
 @Observable
@@ -43,7 +43,7 @@ final class Coordinator {
     @ObservationIgnored let appMonitor: AppMonitor
     @ObservationIgnored private let ledSync: LEDSynchronizer
     @ObservationIgnored private let store: BindingStore
-    @ObservationIgnored private let executor = ActionExecutor()
+    @ObservationIgnored let executor: ActionExecutor
     @ObservationIgnored private let notifier = FailureNotifier()
     @ObservationIgnored private let hud = PressHUD()
     @ObservationIgnored private var canSave: Bool
@@ -61,6 +61,7 @@ final class Coordinator {
         paused = startPaused
 
         appMonitor = AppMonitor()
+        executor = ActionExecutor(activator: AppActivator(monitor: appMonitor))
         ledSync = LEDSynchronizer(monitor: appMonitor,
                                   bindings: loaded.config.activeDevice?.bindings.map(\.ledBinding) ?? [],
                                   paused: startPaused)
@@ -228,12 +229,11 @@ final class Coordinator {
         let binding = device?.binding(forKeyID: keyID)
         let decision = PressDecision.decide(binding: binding, runningBundleIds: appMonitor.runningBundleIds, frontmost: front)
 
-        guard case .execute(let pid) = decision, let binding, let action = binding.action else {
-            if let outcome = decision.skippedOutcome {
-                emit(PressDecision.result(keyID: keyID, device: device, binding: binding, outcome: outcome))
-            }
+        if let outcome = decision.skippedOutcome {
+            emit(PressDecision.result(keyID: keyID, device: device, binding: binding, outcome: outcome))
             return
         }
+        guard let binding, let action = binding.action else { return }
         let previous = actionTail
         actionTail = Task { [weak self] in
             await previous?.value
@@ -242,8 +242,20 @@ final class Coordinator {
                 Logger.action.info("일시 정지로 대기 중이던 키 \(keyID, privacy: .public) 동작을 보내지 않음")
                 return
             }
-            let result = await self.executor.execute(action, pid: pid, bundleId: binding.app.bundleId) {
-                await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+            let result: ActionResult
+            switch decision {
+            case .activateApp:
+                guard !self.settingsWindowOpen else { return }
+                result = await self.executor.openApp(bundleId: binding.app.bundleId) {
+                    !self.paused && !self.settingsWindowOpen
+                }
+                if case .failure(let failure) = result, failure.kind == .cancelled { return }
+            case .execute(let pid):
+                result = await self.executor.execute(action, pid: pid, bundleId: binding.app.bundleId) {
+                    await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+                }
+            default:
+                return
             }
             let outcome = PressDecision.outcome(for: result)
             self.emit(PressDecision.result(keyID: keyID, device: device, binding: binding, outcome: outcome))

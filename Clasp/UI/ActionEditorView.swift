@@ -73,8 +73,18 @@ struct ActionEditorView: View {
             case .keystroke: keystroke
             case .keySequence: sequence
             case .menu: menu
+            case .activateApp:
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("꺼져 있으면 대상 앱을 실행합니다")
+                    Text("뒤에 있거나 숨겨져 있으면 앞으로 가져옵니다")
+                    Text("이미 앞에 있으면 그대로 둡니다")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            if let message = recorder.message { Text(message).font(.caption).foregroundStyle(.red) }
+            if edit.action.kind != .activateApp, let message = recorder.message {
+                Text(message).font(.caption).foregroundStyle(.red)
+            }
             if let note = edit.action.incompleteNote { Text(note).font(.caption).foregroundStyle(.orange) }
         }
         .onChange(of: model.selectedKey) { recorder.stop() }

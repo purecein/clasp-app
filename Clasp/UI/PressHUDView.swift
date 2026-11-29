@@ -20,16 +20,16 @@ struct PressHUDView: View {
     }
 
     /// 실행됨만 테두리를 진하게(화면 설계: 0.9, 나머지 0.35)
-    private var strokeOpacity: Double { result.outcome == .executed ? 0.9 : 0.35 }
+    private var strokeOpacity: Double { result.outcome.isExecuted ? 0.9 : 0.35 }
 
     private var status: (text: String, color: Color) {
         switch result.outcome {
-        case .executed: ("실행됨", Color(red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255))
+        case .executed, .appActivated: (result.outcome.label, Color(red: 0x30 / 255, green: 0xD1 / 255, blue: 0x58 / 255))
         case .appNotRunning: ("앱 실행 안 됨 · 동작 안 함", Self.gray)
         case .appNotFrontmost: ("앱이 앞에 없음 · 동작 안 함", Color(red: 1, green: 0xD6 / 255, blue: 0x0A / 255))
         case .noBinding: ("바인딩 없음", Self.gray)
         case .actionUnspecified: ("동작 미지정 · 동작 안 함", Self.gray)
-        case .failed(let reason): ("실행 실패 · \(reason)", Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255))
+        case .failed: (result.outcome.label, Color(red: 1, green: 0x9F / 255, blue: 0x0A / 255))
         }
     }
 

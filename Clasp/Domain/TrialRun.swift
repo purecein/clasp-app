@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// 실행해 보기(제안 ②)의 순수 부분: 가능 여부, 대기 상수, 결과 문구, 최전면 대기.
+/// 실행해 보기(제안 ②)의 순수 부분: 가능 여부, 전송 대기 상수, 결과 문구.
 nonisolated enum TrialRunPolicy {
     enum Availability: Sendable, Equatable {
         case ready
@@ -29,35 +29,39 @@ nonisolated enum TrialRunPolicy {
     /// 편집본(저장 전)의 동작으로 판단한다. 일시 정지(Q3)는 보지 않는다: 키패드 입력이 아니라 설정 창의 버튼이다.
     static func availability(action: ActionSpec?, bundleId: String?, appRunning: Bool, accessibilityTrusted: Bool) -> Availability {
         guard bundleId != nil else { return .noApp }
-        guard action != nil else { return .noAction }
+        guard let action else { return .noAction }
+        if action == .activateApp { return .ready }
         guard appRunning else { return .appNotRunning }
         guard accessibilityTrusted else { return .noAccessibility }
         return .ready
     }
 
-    /// 활성화한 뒤 대상 앱이 최전면이 되길 기다리는 한도. 앱 전환은 보통 수십 ms이고 전체 화면·Space 이동이 있으면 더 걸린다.
-    /// 측정값은 없다(개발 중 값, 실제 Lightroom·Logic에서 조정) [미확인].
-    static let activationTimeout: Duration = .seconds(2)
-    static let pollInterval: Duration = .milliseconds(50)
     /// 최전면이 된 직후 키 창이 정해질 때까지의 여유(개발 중 값) [미확인].
     static let settleDelay: Duration = .milliseconds(150)
 }
 
 nonisolated enum TrialOutcome: Sendable, Equatable {
     case executed
+    case appActivated(AppActivationDisposition)
     case appNotRunning
     case activationTimeout
     /// 실행하려는 순간 대상 앱이 최전면이 아니었음(D2의 최종 확인)
     case leftForeground
     case failed(String)
 
-    var isSuccess: Bool { self == .executed }
+    var isSuccess: Bool {
+        switch self {
+        case .executed, .appActivated: true
+        default: false
+        }
+    }
 
     var message: String {
         switch self {
         case .executed: "실행됨"
+        case .appActivated(let disposition): "실행됨 · " + disposition.label
         case .appNotRunning: "실패: 대상 앱이 실행 중이 아님"
-        case .activationTimeout: "실패: 대상 앱이 \(Int(TrialRunPolicy.activationTimeout.components.seconds))초 안에 앞으로 나오지 않음"
+        case .activationTimeout: "실패: 대상 앱이 \(Int(AppActivator.activationTimeout.components.seconds))초 안에 앞으로 나오지 않음"
         case .leftForeground: "실패: 실행 직전에 대상 앱이 앞에서 벗어남"
         case .failed(let reason): "실패: \(reason)"
         }
@@ -66,21 +70,9 @@ nonisolated enum TrialOutcome: Sendable, Equatable {
     static func from(_ result: ActionResult) -> TrialOutcome {
         switch result {
         case .success: .executed
+        case .appActivated(let activation): .appActivated(activation.disposition)
         case .skippedNotFrontmost: .leftForeground
         case .failure(let f): .failed(f.summary)
-        }
-    }
-}
-
-nonisolated enum FrontmostWait {
-    /// `check`가 true가 되길 `interval` 간격으로 기다린다. 한도 안에 true면 true. 취소되면 false.
-    static func wait(timeout: Duration, interval: Duration, check: () async -> Bool) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: timeout)
-        while true {
-            if await check() { return true }
-            if clock.now >= deadline { return false }
-            do { try await Task.sleep(for: interval) } catch { return false }
         }
     }
 }

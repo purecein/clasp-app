@@ -66,13 +66,14 @@ final class SettingsModel {
     }
 
     private(set) var trialStatus: TrialStatus?
-    @ObservationIgnored private let trialRunner = TrialRunner()
+    @ObservationIgnored private let trialRunner: TrialRunner
     /// 앱 실행·종료나 설정 창 활성화 때 올려서 버튼 상태(대상 앱 실행 중 여부)를 다시 그리게 한다.
     private(set) var runningTick = 0
     @ObservationIgnored private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
 
     init(coordinator: Coordinator) {
         self.coordinator = coordinator
+        trialRunner = TrialRunner(executor: coordinator.executor)
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             observers.append((workspace, workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in

@@ -12,23 +12,32 @@ nonisolated struct FrontmostApp: Sendable, Equatable {
     var pid: pid_t
 }
 
-/// 키 누름의 결과 6종(D13 결과 표시).
+/// 키 누름의 결과(D13 결과 표시).
 nonisolated enum PressOutcome: Sendable, Equatable {
     case executed
+    case appActivated(AppActivation)
     case appNotRunning
     case appNotFrontmost
     case noBinding
     case actionUnspecified
     case failed(reason: String)
 
+    var isExecuted: Bool {
+        switch self {
+        case .executed, .appActivated: true
+        default: false
+        }
+    }
+
     var label: String {
         switch self {
         case .executed: "실행됨"
+        case .appActivated(let activation): "실행됨 · " + activation.disposition.label
         case .appNotRunning: "앱 실행 안 됨"
         case .appNotFrontmost: "앱이 앞에 없음"
         case .noBinding: "바인딩 없음"
         case .actionUnspecified: "동작 미지정"
-        case .failed(let r): "실행 실패 - \(r)"
+        case .failed(let r): "실행 실패 · \(r)"
         }
     }
 }
@@ -56,10 +65,12 @@ nonisolated enum PressDecision: Sendable, Equatable {
     case appNotFrontmost
     /// 앞에 있는 인스턴스의 PID로 보낸다(같은 bundleId가 여럿이어도 앞에 있는 것).
     case execute(pid: pid_t)
+    case activateApp
 
     static func decide(binding: KeyBinding?, runningBundleIds: Set<String>, frontmost: FrontmostApp?) -> PressDecision {
         guard let binding else { return .noBinding }
-        guard binding.action != nil else { return .actionUnspecified }
+        guard let action = binding.action else { return .actionUnspecified }
+        if action == .activateApp { return .activateApp }
         let isFront = frontmost?.bundleId == binding.app.bundleId
         // AppMonitor 알림이 아직 안 왔어도 최전면 앱이 대상이면 실행 중이다.
         guard runningBundleIds.contains(binding.app.bundleId) || isFront else { return .appNotRunning }
@@ -74,7 +85,7 @@ nonisolated enum PressDecision: Sendable, Equatable {
         case .actionUnspecified: .actionUnspecified
         case .appNotRunning: .appNotRunning
         case .appNotFrontmost: .appNotFrontmost
-        case .execute: nil
+        case .execute, .activateApp: nil
         }
     }
 
@@ -82,6 +93,7 @@ nonisolated enum PressDecision: Sendable, Equatable {
     static func outcome(for result: ActionResult) -> PressOutcome {
         switch result {
         case .success: .executed
+        case .appActivated(let activation): .appActivated(activation)
         case .skippedNotFrontmost: .appNotFrontmost
         case .failure(let f): .failed(reason: f.summary)
         }

@@ -21,6 +21,16 @@ struct TrialRunTests {
         #expect(a(action, "b", true, true).isReady)
     }
 
+    @Test func appOpenTrialAllowsStoppedAppWithoutAccessibility() {
+        #expect(TrialRunPolicy.availability(action: .activateApp, bundleId: nil,
+                                            appRunning: false, accessibilityTrusted: false) == .noApp)
+        #expect(TrialRunPolicy.availability(action: .activateApp, bundleId: "b",
+                                            appRunning: false, accessibilityTrusted: false) == .ready)
+        let outcome = TrialOutcome.from(.appActivated(AppActivation(pid: 5, disposition: .launched)))
+        #expect(outcome.isSuccess)
+        #expect(outcome.message == "실행됨 · 앱을 실행함")
+    }
+
     @Test func incompleteEditHasNoAction() {
         var editor = ActionEditor()
         editor.kind = .menu

@@ -11,14 +11,16 @@ nonisolated struct KeyStep: Sendable, Equatable {
     var delayMs: Int?
 }
 
-/// 바인딩의 동작(설계 5.3 중 기본 범위 3종). JSON 형식은 사용자 결정(progress.md P6a):
+/// 바인딩의 동작(설계 5.3 중 기본 범위). JSON 형식은 사용자 결정(progress.md P6a):
 /// - keystroke: `{"type":"keystroke","key":"b","modifiers":["cmd"]}`
 /// - keySequence: `{"type":"keySequence","steps":[{"key":"a","modifiers":["cmd"]},{"key":"e","modifiers":["option","cmd"],"delayMs":200}]}`
 /// - menu: `{"type":"menu","path":["File","Export with Preset","Web 2048"]}`
+/// - activateApp: `{"type":"activateApp"}`
 nonisolated enum ActionSpec: Sendable, Equatable {
     case keystroke(KeyCombo)
     case keySequence([KeyStep])
     case menu(path: [String])
+    case activateApp
 
     /// 단계 앞 대기의 기본값. 첫 단계는 앞에 보낸 것이 없어 delayMs를 적지 않으면 대기하지 않는다.
     /// 근거: 사전 확인에 측정값이 없다. 사용자 결정 예시(200)에 맞춘 개발 중 값이며
@@ -37,6 +39,7 @@ nonisolated enum ActionSpec: Sendable, Equatable {
         case .keystroke(let c): Self.comboText(c)
         case .keySequence(let steps): "키 순서 " + steps.map { Self.comboText($0.combo) }.joined(separator: " → ")
         case .menu(let path): "메뉴 " + path.joined(separator: " › ")
+        case .activateApp: "앱 열기"
         }
     }
 
@@ -90,6 +93,8 @@ nonisolated extension ActionSpec {
                 return .failure(.init(message: "menu.path는 비지 않은 문자열 배열이어야 함"))
             }
             return .success(.menu(path: path))
+        case "activateApp":
+            return .success(.activateApp)
         default:
             return .failure(.init(message: "알 수 없는 동작 종류 \"\(type)\""))
         }
@@ -130,6 +135,8 @@ nonisolated extension ActionSpec {
             return .object(["type": .string("keySequence"), "steps": .array(items)])
         case .menu(let path):
             return .object(["type": .string("menu"), "path": .array(path.map(JSONValue.string))])
+        case .activateApp:
+            return .object(["type": .string("activateApp")])
         }
     }
 

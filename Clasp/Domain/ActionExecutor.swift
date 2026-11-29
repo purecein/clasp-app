@@ -13,6 +13,9 @@ nonisolated struct ActionFailure: Error, Sendable, Equatable {
     enum Kind: String, Sendable {
         case accessibilityNotTrusted = "손쉬운 사용 권한 없음"
         case notRunning = "실행 중 아님"
+        case appNotInstalled = "앱이 설치되어 있지 않음"
+        case appOpenFailed = "앱 열기 오류"
+        case activationTimeout = "시간 안에 대상 앱이 앞으로 나오지 않음"
         case invalidAction = "잘못된 동작 설정"
         case eventCreationFailed = "이벤트 생성 실패"
         case menuNotFound = "메뉴 항목 없음"
@@ -38,6 +41,7 @@ nonisolated struct ActionFailure: Error, Sendable, Equatable {
 
 nonisolated enum ActionResult: Sendable, Equatable {
     case success
+    case appActivated(AppActivation)
     /// 실행하려는 순간 대상 앱이 최전면이 아니어서 아무것도 보내지 않음(D2). 실패가 아니라 "앱이 앞에 없음".
     case skippedNotFrontmost
     case failure(ActionFailure)
@@ -45,6 +49,7 @@ nonisolated enum ActionResult: Sendable, Equatable {
     var summary: String {
         switch self {
         case .success: "성공"
+        case .appActivated(let activation): activation.disposition.label
         case .skippedNotFrontmost: "건너뜀 - 대상 앱이 앞에 없음"
         case .failure(let f): "실패 - " + f.summary
         }
@@ -53,9 +58,8 @@ nonisolated enum ActionResult: Sendable, Equatable {
 
 /// 동작 실행기(설계 5.3, 5.1 ActionExecutor). P1b 시험 실행기를 정식으로 옮겼다.
 ///
-/// D2: 대상 앱 PID로만 보내고 대상 앱을 활성화하지 않는다. activate, open, NSWorkspace 실행,
-/// AXRaise, kAXFrontmost 설정 모두 쓰지 않는다. "최전면일 때만 실행"의 판단은 Coordinator가 키를 누른 시점에 하고,
-/// 여기서는 보내기 직전(첫 단계 전, keySequence는 단계마다)에 `stillFrontmost`로 다시 확인할 뿐이다.
+/// D2 동작은 대상 앱 PID로만 보내며 전송 직전(키 순서는 단계마다) 최전면을 재확인한다.
+/// 앱 열기(D15)는 AppActivator가 처리한다.
 /// 이벤트 소스는 .privateState: 실제 키보드(hidSystemState)의 수정키·버튼 상태와 섞이지 않고,
 /// 우리가 보낸 이벤트가 시스템 전역 상태를 바꾸지 않는다. 플래그는 이벤트마다 명시한다.
 /// 스레드: AX 호출은 응답 없는 앱에서 타임아웃만큼 막힐 수 있어 @concurrent로 메인 밖에서 실행하고,
@@ -65,6 +69,15 @@ nonisolated enum ActionResult: Sendable, Equatable {
 /// `.leftForeground` 실패로 돌려준다(이미 보낸 단계는 되돌릴 수 없고, 다른 앱에 나머지 키를 보내는 것이 더 위험하다).
 nonisolated struct ActionExecutor: Sendable {
     static let axTimeoutSeconds: Float = 2.0
+    let activator: AppActivator
+
+    @MainActor
+    func openApp(bundleId: String, mayRequestActivation: @MainActor () -> Bool = { true }) async -> ActionResult {
+        switch await activator.activateApp(bundleId: bundleId, launchIfNeeded: true, mayRequestActivation: mayRequestActivation) {
+        case .success(let activation): .appActivated(activation)
+        case .failure(let failure): .failure(failure)
+        }
+    }
 
     /// 대상 앱이 지금도 최전면인가. Coordinator가 메인 액터에서 NSWorkspace를 읽어 답한다.
     typealias FrontmostCheck = @Sendable () async -> Bool
@@ -75,7 +88,7 @@ nonisolated struct ActionExecutor: Sendable {
         let r = result.summary
         let summary = action.summary
         switch result {
-        case .success, .skippedNotFrontmost:
+        case .success, .appActivated, .skippedNotFrontmost:
             Logger.action.info("동작 \(summary, privacy: .public) bundleId=\(bundleId, privacy: .public) pid=\(pid, privacy: .public) 결과=\(r, privacy: .public)")
         case .failure:
             Logger.action.error("동작 \(summary, privacy: .public) bundleId=\(bundleId, privacy: .public) pid=\(pid, privacy: .public) 결과=\(r, privacy: .public)")
@@ -91,6 +104,8 @@ nonisolated struct ActionExecutor: Sendable {
             return .failure(ActionFailure(kind: .accessibilityNotTrusted, message: "이벤트·AX를 보내지 않음", location: nil))
         }
         switch action {
+        case .activateApp:
+            return .failure(ActionFailure(kind: .invalidAction, message: "앱 열기는 PID 전송 대상이 아님", location: nil))
         case .keystroke(let combo):
             guard await stillFrontmost() else { return .skippedNotFrontmost }
             return sendKeystroke(combo, to: pid)

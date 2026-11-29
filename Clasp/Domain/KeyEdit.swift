@@ -8,7 +8,7 @@ import Foundation
 
 /// 설정 창의 동작 종류 선택(Q1: 동작 없음 = 미지정도 고를 수 있다).
 nonisolated enum ActionKind: String, CaseIterable, Sendable {
-    case none, keystroke, keySequence, menu
+    case none, keystroke, keySequence, menu, activateApp
 
     var label: String {
         switch self {
@@ -16,6 +16,7 @@ nonisolated enum ActionKind: String, CaseIterable, Sendable {
         case .keystroke: "키 조합"
         case .keySequence: "키 순서"
         case .menu: "메뉴"
+        case .activateApp: ActionSpec.activateApp.summary
         }
     }
 }
@@ -34,7 +35,7 @@ nonisolated struct StepEdit: Sendable, Equatable {
     }
 }
 
-/// 동작 편집 영역의 상태. 세 종류의 편집값을 따로 들고 있어 종류를 바꿨다 돌아와도 입력이 남는다.
+/// 동작 편집 영역의 상태. 종류별 파라미터을 따로 들고 있어 종류를 바꿨다 돌아와도 입력이 남는다.
 /// `action`은 지금 종류의 값이 완성되었을 때만 만들어진다(미완성이면 nil = 동작 미지정).
 nonisolated struct ActionEditor: Sendable, Equatable {
     var kind: ActionKind = .none
@@ -53,6 +54,7 @@ nonisolated struct ActionEditor: Sendable, Equatable {
             kind = .keySequence
             steps = s.map { StepEdit(combo: $0.combo, delayText: $0.delayMs.map(String.init) ?? "") }
         case .menu(let p): kind = .menu; menuPath = p
+        case .activateApp: kind = .activateApp
         }
     }
 
@@ -67,6 +69,7 @@ nonisolated struct ActionEditor: Sendable, Equatable {
             let path = menuPath.map { $0.trimmingCharacters(in: .whitespaces) }
             guard !path.isEmpty, !path.contains(where: \.isEmpty) else { return nil }
             return .menu(path: path)
+        case .activateApp: return .activateApp
         }
     }
 
@@ -85,7 +88,7 @@ nonisolated struct ActionEditor: Sendable, Equatable {
         case .keystroke: return "키 조합을 기록하세요. 비어 있으면 동작 미지정으로 저장됩니다"
         case .keySequence: return "모든 단계에 키 조합을 기록하세요. 미완성이면 동작 미지정으로 저장됩니다"
         case .menu: return "메뉴 경로의 모든 단계를 채우세요. 미완성이면 동작 미지정으로 저장됩니다"
-        case .none: return nil
+        case .none, .activateApp: return nil
         }
     }
 }

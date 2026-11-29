@@ -36,6 +36,35 @@ struct PressDecisionTests {
         #expect(PressDecision.decide(binding: binding(), runningBundleIds: [Self.lr], frontmost: nil) == .appNotFrontmost)
     }
 
+    @Test func appOpenBypassesBothD2Checks() {
+        let open = binding(action: .activateApp)
+        let other = FrontmostApp(bundleId: Self.logic, pid: 5)
+        #expect(PressDecision.decide(binding: open, runningBundleIds: [], frontmost: other) == .activateApp)
+        #expect(PressDecision.decide(binding: open, runningBundleIds: [Self.lr], frontmost: other) == .activateApp)
+        #expect(PressDecision.activateApp.skippedOutcome == nil)
+    }
+
+    @Test func preferredPIDUsesCurrentFrontmostThenObservedActivationOrder() {
+        let order: [pid_t: UInt64] = [5: 2, 777: 1]
+        #expect(AppMonitor.preferredPID(candidates: [777, 5], frontmost: 777, activationOrder: order) == 777)
+        #expect(AppMonitor.preferredPID(candidates: [777, 5], frontmost: nil, activationOrder: order) == 5)
+        #expect(AppMonitor.preferredPID(candidates: [777], frontmost: 5, activationOrder: order) == 777)
+        #expect(AppMonitor.preferredPID(candidates: [], frontmost: 5, activationOrder: order) == nil)
+    }
+
+    @Test(arguments: AppActivationDisposition.allCases)
+    func appOpenOutcomeMapsToSuccessWithDetail(disposition: AppActivationDisposition) {
+        let activation = AppActivation(pid: 777, disposition: disposition)
+        let outcome = PressDecision.outcome(for: .appActivated(activation))
+        #expect(outcome == .appActivated(activation))
+        #expect(outcome.isExecuted)
+        switch disposition {
+        case .launched: #expect(outcome.label == "실행됨 · 앱을 실행함")
+        case .broughtForward: #expect(outcome.label == "실행됨 · 앞으로 가져옴")
+        case .alreadyFrontmost: #expect(outcome.label == "실행됨 · 이미 앞에 있음")
+        }
+    }
+
     @Test func executeUsesFrontmostInstancePID() {
         // 같은 bundleId 여러 개여도 앞에 있는 인스턴스의 PID
         #expect(PressDecision.decide(binding: binding(), runningBundleIds: [Self.lr], frontmost: FrontmostApp(bundleId: Self.lr, pid: 777)) == .execute(pid: 777))
@@ -76,5 +105,7 @@ struct PressDecisionTests {
         #expect(PressDecision.outcome(for: .skippedNotFrontmost) == .appNotFrontmost)
         let f = ActionFailure(kind: .menuNotFound, message: "x", location: nil)
         #expect(PressDecision.outcome(for: .failure(f)) == .failed(reason: f.summary))
+        let launchFailure = ActionFailure(kind: .appNotInstalled, message: "", location: nil)
+        #expect(PressDecision.outcome(for: .failure(launchFailure)).label == "실행 실패 · 앱이 설치되어 있지 않음")
     }
 }

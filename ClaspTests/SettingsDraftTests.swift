@@ -156,6 +156,25 @@ struct SettingsDraftTests {
         #expect(ed.action == .keystroke(KeyCombo(key: "b", modifiers: [.cmd])))
     }
 
+    @Test func activateAppKeepsOtherInputsAndUsesItsOwnGridLabel() throws {
+        var draft = try draft()
+        var edit = KeyEdit(keyId: 0, device: draft.work)
+        let menu = edit.action.action
+        edit.action.kind = .activateApp
+        #expect(edit.action.action == .activateApp)
+        #expect(edit.action.incompleteNote == nil)
+        draft.apply(edit)
+
+        let reloaded = KeyEdit(keyId: 0, device: draft.work)
+        #expect(reloaded.action.kind == .activateApp)
+        let grid = CellInfo.make(keyId: 0, device: draft.work, running: [], isInstalled: { _ in true })
+        #expect(grid.actionText == "앱 열기")
+        #expect(!grid.ledOn)
+
+        edit.action.kind = .menu
+        #expect(edit.action.action == menu)
+    }
+
     @Test func menuPathWithBlankStepIsIncomplete() {
         var ed = ActionEditor(action: .menu(path: ["File"]))
         ed.menuPath.append("  ")
