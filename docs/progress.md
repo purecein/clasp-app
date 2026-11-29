@@ -2050,3 +2050,9 @@ bfe201c
 - AC4 버전 필드는 L4 PluginManager가 기계적으로 읽을 수 있는 형식이고, 형식을 progress.md L1 절에 적음
 - AC5 docs/gates/L1-result.md 양식: 수동 설치 방법(Modules 폴더 복사), 메뉴 항목 표시 여부, Plug-in Manager에서 처음부터 켜져 있는지(D12 미확인), Lightroom 메뉴 언어
 - AC6 범위 밖 변경 없음(앱 소스·설계 문서 변경 없음)
+### L1 결과 (Codex L1-1)
+- 한 일: plugins/lightroom/ClaspLR.lrplugin (Info.lua, CropFourByFive.lua — 실행 시 LrLogger trace 로그만), docs/gates/L1-result.md 양식
+- 식별자 `net.ceinfactory.app.Clasp.lightroom`, 이름 `ClaspLR`, LrSdkVersion 16.0 / LrSdkMinimumVersion 3.0, 메뉴 LrLibraryMenuItems(Library › Plug-in Extras) "크롭 4:5"
+- **버전 형식 (L4 PluginManager가 읽음)**: Info.lua(UTF-8)의 최상위에 한 줄 `VERSION = { major = 0, minor = 1, revision = 0 },`. 세 값은 선행 0 없는 10진 비음수 정수, 순서 고정. 읽는 법: 행 단위로 `^[ \t]*VERSION[ \t]*=[ \t]*\{[ \t]*major[ \t]*=[ \t]*(0|[1-9][0-9]*)[ \t]*,[ \t]*minor[ \t]*=[ \t]*(0|[1-9][0-9]*)[ \t]*,[ \t]*revision[ \t]*=[ \t]*(0|[1-9][0-9]*)[ \t]*\}[ \t]*,[ \t]*$`에 맞는 행이 정확히 하나여야 하고, (major, minor, revision) 순으로 비교. 없음·중복·형식 불일치는 "버전 읽을 수 없음". Lua 실행 불필요
+- SDK 근거: 매니페스트 키는 SDK Guide PDF pp.22–25·34–35, LrLogger는 API Reference modules/LrLogger.html (docs/reports/L1-L1-1.md 표). 문서에 없는 API 사용 없음
+- 검증: SDK luac 실행 불가(SIGKILL) → NOT_VERIFIED. 대체로 Lua 5.1 호환 LuaJIT 구문 검사·메뉴 스크립트 호출 시험 통과(Codex)
