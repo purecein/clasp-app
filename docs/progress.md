@@ -2057,3 +2057,4 @@ bfe201c
 - SDK 근거: 매니페스트 키는 SDK Guide PDF pp.22–25·34–35, LrLogger는 API Reference modules/LrLogger.html (docs/reports/L1-L1-1.md 표). 문서에 없는 API 사용 없음
 - 검증: SDK luac 실행 불가(SIGKILL) → NOT_VERIFIED. 대체로 Lua 5.1 호환 LuaJIT 구문 검사·메뉴 스크립트 호출 시험 통과(Codex)
 - L1 사용자 확인(2026-11-29): Plug-in Manager에 정상 로드·처음부터 켜짐(D12 미확인 → 확인), 메뉴 한국어, "크롭 4:5" 보임, 실행 시 로그 한 줄·사진 변화 없음(의도대로). 판정 PASS. 미기록: Lightroom 버전, 실제 로그 파일 경로, 한국어 메뉴 경로 문자열
+- L1 보충(사용자): Lightroom Classic 16.0.1. 로그는 ~/Library/Logs/Adobe/Lightroom/LrClassicLogs 안. 한국어 메뉴 경로 `라이브러리 › 플러그인 추가 기능 › 크롭 4:5`, 그 위에 선택 불가 머리글 `ClaspLR`. Clasp 메뉴 동작(5.3)으로 부를 때 이 경로를 쓰고, 머리글이 AX 메뉴 트리에서 어떻게 보이는지는 [미확인]
