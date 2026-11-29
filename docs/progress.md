@@ -2068,3 +2068,6 @@ bfe201c
 - AC4 4:5 영역 계산은 순수 함수로 분리하고 가로·세로·정사각형 입력으로 검증(가운데 정렬, 비율 오차)
 - AC5 docs/gates/L3-result.md 양식: 비율 잠금 유지 여부(사전조사의 버그), 기울기 보정 사진, 가로·세로 사진 결과
 - AC6 범위 밖 변경 없음(앱 소스·설계 문서 변경 없음). 버전 필드는 L1 형식 유지(필요하면 올림)
+- L2-1 결과(Codex): PARTIAL. 계산(가로 5:4, 세로·정사각형 4:5, 가운데, 최대 크기)·Develop 전환·크롭 도구 열기·예외 분기·L3 양식은 됨. 크롭 경계 쓰기가 SDK 문서에 없어 보류(문서: setValue 허용 param에 Crop 경계 없음, CropLeft 등은 getDevelopSettings 읽기 필드)
+- 사용자 결정(2026-11-29): 문서 밖 쓰기 두 방식을 예외로 허용하고 둘 다 구현해 개발용 메뉴 항목 둘로 Lightroom에서 비교한 뒤 하나를 남긴다. A = LrDevelopController.setValue("CropLeft"/"CropTop"/"CropRight"/"CropBottom"), B = photo:applyDevelopSettings{CropLeft…}. 예외 사용은 보고서에 기록
+- AC1 보충: 비교 기간에는 "크롭 4:5"(기본 = A) 외에 시험 항목 "크롭 4:5 [A setValue]", "크롭 4:5 [B applyDevelopSettings]"를 둔다. 비교 후 하나만 남기는 정리는 L2 사용자 확인 뒤 따로 한다
