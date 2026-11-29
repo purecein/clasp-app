@@ -159,6 +159,41 @@ struct CapturedFrameTests {
         #expect(out == expected)
     }
 
+    @Test func d14BlinkPresetsAndCustomValuesPatchCapturedFrame() throws {
+        let base = try FrameCodec.parseConfigResponse(Captured.led20Response)
+        let examples: [(LEDEffect, UInt8, UInt8)] = [
+            (.blink(speed: .fast, onMs: nil, offMs: nil), 25, 25),
+            (.blink(speed: .normal, onMs: nil, offMs: nil), 50, 50),
+            (.blink(speed: .slow, onMs: nil, offMs: nil), 100, 100),
+            (.blink(speed: .custom, onMs: 44, offMs: 41), 6, 5),
+            (.blink(speed: .custom, onMs: 1, offMs: 3000), 1, 255),
+        ]
+        for (effect, on, off) in examples {
+            let patched = try FrameCodec.patchLEDAndEffect(base, red: 0xff, green: 0, blue: 0, effect: effect.deviceEffect)
+            #expect(Array(patched[23...29]) == [8, 0, on, off, 0xff, 0, 0])
+            expectUnchangedExcept(patched, base.bytes, allowed: [1, 2, 23, 24, 25, 26, 27, 28, 29])
+            expectSealedLikeHidprobe2(patched)
+        }
+    }
+
+    @Test func d14PressFlashAllEightCombinationsPreserveUntouchedCapturedBytes() throws {
+        let base = try FrameCodec.parseConfigResponse(Captured.led20Response)
+        let shapes: [(LEDEffectShape, UInt8, UInt8)] = [
+            (.blinkOnce, 9, 50), (.breathingOnce, 3, 50), (.fadeIn, 15, 100), (.fadeOut, 14, 100),
+        ]
+        let triggers: [(LEDEffectTrigger, UInt8)] = [(.pressLightUp, 1), (.pressFadeIn, 3)]
+        for (shape, lightMode, on) in shapes {
+            for (trigger, triggerByte) in triggers {
+                let effect = LEDEffect.pressFlash(shape: shape, trigger: trigger, speed: .normal, onMs: nil)
+                let patched = try FrameCodec.patchLEDAndEffect(base, red: 0x12, green: 0x34, blue: 0x56, effect: effect.deviceEffect)
+                #expect(Array(patched[23...29]) == [lightMode, triggerByte, on, 0x64, 0x12, 0x34, 0x56])
+                let allowed: Set<Int> = on == 50 ? [1, 2, 23, 24, 25] : [1, 2, 23, 24]
+                expectUnchangedExcept(patched, base.bytes, allowed: allowed)
+                expectSealedLikeHidprobe2(patched)
+            }
+        }
+    }
+
     // FrameCodec.ledEffect(of:) — 실측 Key ID 20 프레임으로 효과 필드를 읽는다(F17).
     @Test func ledEffectReadsMeasuredKeyID20Frame() throws {
         let r = try FrameCodec.parseConfigResponse(Captured.led20Response)

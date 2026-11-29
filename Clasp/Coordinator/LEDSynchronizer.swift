@@ -180,24 +180,28 @@ final class LEDSynchronizer {
 
             let pausedAtStart = paused
             let target = pausedAtStart
-                ? Dictionary(uniqueKeysWithValues: (0..<keyCount).map { ($0, RGB.off) })
+                ? Dictionary(uniqueKeysWithValues: (0..<keyCount).map { ($0, LEDState.off) })
                 : LEDPolicy.target(bindings: bindings, running: monitor.runningBundleIds, keyCount: keyCount, preview: previewState.current)
             let among = all ? nil : LEDPolicy.keys(boundTo: apps, bindings: bindings).union(keys)
             let changed = force
                 ? Array(0..<keyCount)
                 : LEDPolicy.changedKeys(target: target, current: driver.ledState, among: among)
             let scope = (all ? "전체" : [apps.isEmpty ? nil : "앱 \(apps.sorted().joined(separator: ","))", keys.isEmpty ? nil : "키 \(keys.sorted().map(String.init).joined(separator: ","))"].compactMap { $0 }.joined(separator: " ")) + (pausedAtStart ? "(일시 정지: 끔)" : "") + (force ? "(강제 24키)" : "")
-            let detail = changed.map { "\($0)=\(target[$0]?.hex ?? "-")" }.joined(separator: " ")
+            // (색, 효과) 진단: LM=Light Mode([23] 하위), T=Trigger([24]). [25][26]은 쓰기 패치가 nil이면 보존(F6)
+            let detail = changed.map { key -> String in
+                guard let state = target[key] else { return "\(key)=-" }
+                return "\(key)=\(state.color.hex)(LM\(state.effect.lightMode) T\(state.effect.trigger))"
+            }.joined(separator: " ")
             Logger.led.info("동기화 \(scope, privacy: .public): 바뀐 키 \(changed.count, privacy: .public)개 \(detail, privacy: .public)")
 
             var failed: [Int] = []
             for key in changed {
-                guard !terminating, self.paused == pausedAtStart, self.driver === driver, let color = target[key] else { break }  // 쓰는 도중 정지·해제되면 다음 pass가 처리
+                guard !terminating, self.paused == pausedAtStart, self.driver === driver, let state = target[key] else { break }  // 쓰는 도중 정지·해제되면 다음 pass가 처리
                 do {
-                    try await driver.setLED(keyID: key, color: color)
+                    try await driver.setLED(keyID: key, color: state.color, effect: state.effect)
                 } catch {
                     failed.append(key)
-                    Logger.led.error("LED 쓰기 실패 keyID=\(key, privacy: .public) \(color.hex, privacy: .public): \(String(describing: error), privacy: .public)")
+                    Logger.led.error("LED 쓰기 실패 keyID=\(key, privacy: .public) \(state.color.hex, privacy: .public) LM\(state.effect.lightMode): \(String(describing: error), privacy: .public)")
                 }
             }
             lastResult = "\(scope) 바뀐 키 \(changed.count)개" + (failed.isEmpty ? " 성공" : " 실패 \(failed.count)개 \(failed)")

@@ -25,6 +25,8 @@ final class SettingsModel {
     /// 일괄 지정 패널의 입력(nil = 바꾸지 않음). 선택이 바뀌거나 적용·취소하면 비운다.
     var bulkApp: AppRef?
     var bulkColorText: String?
+    var bulkEffectEdit: LEDEffectEdit?
+    private(set) var bulkSkippedKeys: [Int] = []
     /// Q2 확인을 기다리는 일괄 적용(바꾸기 → 동작 지우고 적용, 취소 → 아무것도 안 함)
     private(set) var pendingBulk: BulkPlan?
     /// 키 찾기로 방금 눌린 칸(잠깐 초록 점선, 화면 설계 5절)
@@ -126,8 +128,8 @@ final class SettingsModel {
 
     /// 키 하나 편집의 미리보기: 편집 중인 색(저장 전)을 그 키에 켠다.
     func previewSingle() {
-        guard let e = edit, let color = e.colorValue else { return }
-        coordinator.startLEDPreview(keyId: e.keyId, color: color)
+        guard let e = edit, let color = e.colorValue, e.effect.problem == nil else { return }
+        coordinator.startLEDPreview(keyId: e.keyId, color: color, effect: e.effect.effect)
     }
 
     /// 일괄 패널의 미리보기. ledPreview는 한 번에 한 키(6.2)라서 선택한 키 중 가장 작은 번호 하나에 켠다.
@@ -141,8 +143,9 @@ final class SettingsModel {
     }
 
     func previewBulk() {
-        guard let key = bulkPreviewKey, let color = bulkPreviewColor else { return }
-        coordinator.startLEDPreview(keyId: key, color: color)
+        guard let key = bulkPreviewKey, let color = bulkPreviewColor, bulkEffectEdit?.problem == nil else { return }
+        let effect = bulkEffectEdit?.effect ?? draft?.work.binding(forKeyID: key)?.ledEffect ?? .steady
+        coordinator.startLEDPreview(keyId: key, color: color, effect: effect)
     }
 
     /// 저장하지 않은 변경이 있을 때 저장 / 저장 안 함 / 취소를 시트로 묻는다(Q4). leave(true) = 떠나도 됨(저장했거나 버림), false = 머문다.
@@ -333,11 +336,15 @@ final class SettingsModel {
     private func clearBulkInput() {
         bulkApp = nil
         bulkColorText = nil
+        bulkEffectEdit = nil
+        bulkSkippedKeys = []
         pendingBulk = nil
     }
 
     var bulkAppValue: BulkValue<AppRef> { draft?.work.bulkApp(forKeys: selectedList) ?? .unset }
     var bulkColorValue: BulkValue<String> { draft?.work.bulkColor(forKeys: selectedList) ?? .unset }
+
+    var bulkEffectValue: BulkValue<LEDEffect> { draft?.work.bulkEffect(forKeys: selectedList) ?? .unset }
 
     /// 입력한 색(HEX가 틀리면 nil)
     var bulkColor: RGB? { bulkColorText.flatMap { HexColor.parse($0) } }
@@ -345,11 +352,17 @@ final class SettingsModel {
     /// 색 입력이 있는데 HEX가 틀림
     var bulkColorInvalid: Bool { bulkColorText != nil && bulkColor == nil }
 
-    var bulkInput: BulkInput { BulkInput(app: bulkApp, color: bulkColor) }
+    var bulkInput: BulkInput {
+        BulkInput(app: bulkApp, color: bulkColor, effect: bulkEffectEdit?.effect)
+    }
 
     var bulkPlan: BulkPlan? { draft?.work.bulkPlan(keys: selectedList, input: bulkInput) }
 
-    var canApplyBulk: Bool { isMultiSelect && !bulkInput.isEmpty && !bulkColorInvalid && pendingBulk == nil }
+    var canApplyBulk: Bool {
+        guard isMultiSelect, !bulkInput.isEmpty, !bulkColorInvalid, bulkEffectEdit?.problem == nil,
+              pendingBulk == nil, let bulkPlan else { return false }
+        return bulkPlan.skippedKeys.count < selectedKeys.count
+    }
 
     /// "선택한 키에 적용". 동작이 지워질 키가 있으면 확인(Q2)을 먼저 묻는다. 확인 전에는 draft가 바뀌지 않는다.
     func applyBulk() {
@@ -370,10 +383,12 @@ final class SettingsModel {
 
     private func commitBulk(clearActions: Bool) {
         let input = bulkInput
+        let skippedKeys = bulkPlan?.skippedKeys ?? []
         pendingBulk = nil
         draft?.applyBulk(keys: selectedList, input: input, clearActions: clearActions)
         refreshInstalled()
         clearBulkInput()
+        bulkSkippedKeys = skippedKeys
         Logger.ui.info("일괄 지정 적용(draft): 키 \(self.selectedKeys.count)개")
     }
 

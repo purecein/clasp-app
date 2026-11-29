@@ -9,6 +9,7 @@ import ClaspDevice
 import Observation
 import OSLog
 
+#if DEBUG
 /// LED 시험용 정해진 색 목록(메뉴에서 입력하기 어려워 고정 목록으로 한다).
 struct LEDTestColor: Identifiable, Hashable {
     let name: String
@@ -23,6 +24,7 @@ struct LEDTestColor: Identifiable, Hashable {
         LEDTestColor(name: "끔 000000", color: .off),
     ]
 }
+#endif
 
 /// 장치 모델: 장치 목록(DeviceCatalog)·선택 장치 연결(SayoDevice6x4F)·입력 차단 상태를 메뉴·설정 창에 노출한다. 장치 선택·전환은 KeypadInputModel+DeviceSelection.swift(P7c).
 /// 메뉴가 열릴 때(NSMenu 추적 시작)와 장치 변화 때만 상태를 갱신한다. 폴링 없음(N2).
@@ -48,7 +50,6 @@ final class KeypadInputModel {
     private(set) var deviceInfoLines: [String] = []
     private(set) var deviceSummary = "선택된 장치 없음"
     private(set) var ledSummary = ""
-    private(set) var ledTestResult = "아직 실행 안 함"
     /// 인식된 모든 HID 장치 묶음(장치 선택 화면용, D11). 기본 필터는 화면이 DeviceListing으로 건다.
     private(set) var allDevices: [PhysicalDevice] = []
     /// 현재 선택 장치(연결돼 있을 때)의 묶음 기준
@@ -56,6 +57,8 @@ final class KeypadInputModel {
     /// 장치 전환 중(이전 장치 끄기 → 새 장치 연결)
     var deviceSwitching = false
 
+    #if DEBUG
+    private(set) var ledTestResult = "아직 실행 안 함"
     /// LED 시험 입력(메뉴 Picker)
     var ledTestKeyID = 20
     var ledTestColor = LEDTestColor.all[0]
@@ -84,6 +87,8 @@ final class KeypadInputModel {
     var pressFlashCandidates: [PressFlashCandidate] { PressFlashCandidate.all }
     /// 현재 pressFlash 후보(순환).
     var pressFlashCurrent: PressFlashCandidate? { PressFlashCandidate.current(at: pressFlashIndex) }
+
+    #endif
 
     @ObservationIgnored let transport: HIDTransport
     @ObservationIgnored let catalog: DeviceCatalog

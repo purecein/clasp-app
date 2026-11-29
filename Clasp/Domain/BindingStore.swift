@@ -73,10 +73,13 @@ nonisolated struct KeyBinding: Sendable, Equatable {
     var action: ActionSpec?
     /// 필수(D5)
     var ledColor: RGB
+    /// LED 효과(D14, 6.1). 필드 없으면 켜짐 유지(steady)로 읽는다.
+    var ledEffect: LEDEffect = .steady
+    var ledEffectExtra: [String: JSONValue] = [:]
     var extra: [String: JSONValue] = [:]
 
     var ledBinding: LEDBinding {
-        LEDBinding(keyID: keyId, bundleId: app.bundleId, color: ledColor, hasAction: action != nil)
+        LEDBinding(keyID: keyId, bundleId: app.bundleId, color: ledColor, effect: ledEffect, hasAction: action != nil)
     }
 }
 
@@ -233,7 +236,7 @@ nonisolated extension DeviceConfig {
         }
         if case .array(let entries)? = take(&obj, "bindings") {
             for (index, entry) in entries.enumerated() {
-                switch KeyBinding.parse(entry) {
+                switch KeyBinding.parse(entry, issues: &issues, label: "\(label).bindings[\(index)]") {
                 case .success(let b):
                     if device.bindings.contains(where: { $0.keyId == b.keyId }) {
                         let reason = "keyId \(b.keyId)의 바인딩이 중복됨(키 1개 = 앱 1개 + 동작 1개)"
@@ -276,7 +279,8 @@ nonisolated extension DeviceConfig {
 }
 
 nonisolated extension KeyBinding {
-    static func parse(_ value: JSONValue) -> Result<KeyBinding, ConfigEntryError> {
+    /// `issues`에 항목 단위 알림(ledEffect 알 수 없음 등)을 남긴다. `label`은 알림 앞의 위치(예: `devices[0].bindings[1]`).
+    static func parse(_ value: JSONValue, issues: inout [String], label: String) -> Result<KeyBinding, ConfigEntryError> {
         guard case .object(var obj) = value else { return .failure(.init("객체가 아님")) }
         guard let keyId = take(&obj, "keyId")?.intValue, (0..<24).contains(keyId) else { return .failure(.init("keyId가 없거나 0~23 밖")) }
         guard case .object(let a)? = take(&obj, "app"), let bundleId = a["bundleId"]?.stringValue, !bundleId.isEmpty else {
@@ -296,7 +300,17 @@ nonisolated extension KeyBinding {
             case .failure(let e): return .failure(.init(e.message))
             }
         }
-        return .success(KeyBinding(keyId: keyId, app: AppRef(bundleId: bundleId, name: appName), action: action, ledColor: color, extra: obj))
+        let rawEffect = take(&obj, "ledEffect")
+        var effect: LEDEffect = .steady
+        if let rawEffect {
+            switch LEDEffect.parse(rawEffect) {
+            case .success(let value): effect = value
+            case .failure(let error): issues.append("\(label): ledEffect \(error.reason) — steady로 읽음")
+            }
+        }
+        let effectExtra = LEDEffect.extraFields(in: rawEffect)
+        return .success(KeyBinding(keyId: keyId, app: AppRef(bundleId: bundleId, name: appName),
+                                   action: action, ledColor: color, ledEffect: effect, ledEffectExtra: effectExtra, extra: obj))
     }
 
     var json: JSONValue {
@@ -305,7 +319,83 @@ nonisolated extension KeyBinding {
         obj["app"] = .object(["bundleId": .string(app.bundleId), "name": .string(app.name)])
         obj["action"] = action?.json ?? .null
         obj["ledColor"] = .string(ledColor.hex)
+        obj["ledEffect"] = ledEffect.json(preserving: ledEffectExtra)
         return .object(obj)
+    }
+}
+
+// MARK: - ledEffect (D14, 6.1)
+
+nonisolated extension LEDEffect {
+    static func parse(_ value: JSONValue) -> Result<LEDEffect, ConfigEntryError> {
+        Result { () throws(ConfigEntryError) in try parseEffect(value) }
+    }
+
+    private static func parseEffect(_ value: JSONValue) throws(ConfigEntryError) -> LEDEffect {
+        guard case .object(let fields) = value else { throw ConfigEntryError("객체가 아님") }
+        switch fields["type"]?.stringValue {
+        case "steady":
+            return .steady
+        case "blink":
+            let speed = try option(fields, "speed", default: LEDEffectSpeed.normal)
+            let onMs = speed == .custom ? try duration(fields, "onMs") : nil
+            let offMs = speed == .custom ? try duration(fields, "offMs") : nil
+            return .blink(speed: speed, onMs: onMs, offMs: offMs)
+        case "pressFlash":
+            let shape = try option(fields, "shape", default: LEDEffectShape.blinkOnce)
+            let trigger = try option(fields, "trigger", default: LEDEffectTrigger.pressLightUp)
+            let speed = try option(fields, "speed", default: LEDEffectSpeed.normal)
+            let onMs = speed == .custom ? try duration(fields, "onMs") : nil
+            return .pressFlash(shape: shape, trigger: trigger, speed: speed, onMs: onMs)
+        default:
+            throw ConfigEntryError("type이 없거나 알 수 없음")
+        }
+    }
+
+    private static func option<T: RawRepresentable>(
+        _ fields: [String: JSONValue], _ key: String, default fallback: T
+    ) throws(ConfigEntryError) -> T where T.RawValue == String {
+        guard let value = fields[key] else { return fallback }
+        guard let raw = value.stringValue, let option = T(rawValue: raw) else {
+            throw ConfigEntryError("\(key) 값이 올바르지 않음")
+        }
+        return option
+    }
+
+    private static func duration(_ fields: [String: JSONValue], _ key: String) throws(ConfigEntryError) -> Int {
+        guard let ms = fields[key]?.intValue else { throw ConfigEntryError("\(key)가 없거나 정수가 아님") }
+        return ms
+    }
+
+    static func extraFields(in value: JSONValue?) -> [String: JSONValue] {
+        guard case .object(let fields)? = value else { return [:] }
+        let known = ["type", "speed", "shape", "trigger", "onMs", "offMs"]
+        return fields.filter { !known.contains($0.key) }
+    }
+
+    /// 6.1 `ledEffect` 쓰기(저장용). onMs·offMs는 custom일 때만 쓴다.
+    func json(preserving extra: [String: JSONValue] = [:]) -> JSONValue {
+        var fields = extra
+        switch self {
+        case .steady:
+            fields["type"] = .string("steady")
+        case .blink(let speed, let onMs, let offMs):
+            fields["type"] = .string("blink")
+            fields["speed"] = .string(speed.rawValue)
+            if speed == .custom {
+                fields["onMs"] = .number(Double(onMs ?? 400))
+                fields["offMs"] = .number(Double(offMs ?? 400))
+            }
+        case .pressFlash(let shape, let trigger, let speed, let onMs):
+            fields["type"] = .string("pressFlash")
+            fields["shape"] = .string(shape.rawValue)
+            fields["trigger"] = .string(trigger.rawValue)
+            fields["speed"] = .string(speed.rawValue)
+            if speed == .custom {
+                fields["onMs"] = .number(Double(onMs ?? 400))
+            }
+        }
+        return .object(fields)
     }
 }
 

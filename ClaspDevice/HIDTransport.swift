@@ -329,6 +329,11 @@ public final class HIDChannel {
                 if result != kIOReturnSuccess {
                     pending = nil
                     continuation.resume(throwing: HIDError.setReportFailed(result))
+                } else if frame[FrameIndex.section] == FrameSection.led.rawValue,
+                          frame[FrameIndex.kind] == FrameConstant.responseKind {
+                    let key = frame[FrameIndex.keyID]
+                    let fields = Array(frame[FrameIndex.ledLightMode...FrameIndex.ledBlue])
+                    Logger.led.info("LED 쓰기 keyID=\(key, privacy: .public) [23]~[29]=\(hexString(fields), privacy: .public)")
                 }
             }
         } catch let error as HIDError {

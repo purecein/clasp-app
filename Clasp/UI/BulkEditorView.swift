@@ -7,7 +7,7 @@ import AppKit
 import ClaspDevice
 import SwiftUI
 
-/// 우측 키 상세, 여러 키 선택(설계 8.2, D8): 키 하나와 같은 두 탭. 동작 탭에는 대상 앱만, LED 탭에는 LED 색.
+/// 우측 키 상세, 여러 키 선택(설계 8.2, D8): 키 하나와 같은 두 탭. 동작 탭에는 대상 앱만, LED 탭에는 LED 색과 효과.
 /// 키 이름(D9)·동작은 넣지 않는다. "선택한 키에 적용"은 두 탭의 입력을 함께 적용하므로 탭 밖(공통)에 둔다.
 struct BulkEditorView: View {
     @Bindable var model: SettingsModel
@@ -35,14 +35,15 @@ struct BulkEditorView: View {
                         Text("동작은 키를 하나씩 선택해 지정합니다").font(.caption).foregroundStyle(.secondary)
                     case .led:
                         section("LED 색 (켜짐)") { colorSection }
+                        effectSection
                     }
-                    notes
                     rules
                 }
                 .padding(16)
             }
             Divider()
             VStack(alignment: .leading, spacing: 6) {
+                notes.frame(height: 16, alignment: .leading)
                 HStack {
                     Spacer()
                     Button("선택한 키에 적용") { model.applyBulk() }
@@ -51,6 +52,12 @@ struct BulkEditorView: View {
                 Text("적용 후 \"저장\"을 눌러야 반영됩니다 (Q4)").font(.caption).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .alert("대상 앱을 바꿀까요?", isPresented: Binding(get: { model.pendingBulk != nil }, set: { if !$0 { model.cancelPendingBulk() } })) {
+            Button("취소", role: .cancel) { model.cancelPendingBulk() }
+            Button("바꾸기", role: .destructive) { model.confirmPendingBulk() }
+        } message: {
+            Text(Self.confirmMessage(selected: model.selectedKeys.count, plan: model.pendingBulk, appName: model.bulkApp?.name ?? ""))
         }
     }
 
@@ -86,12 +93,6 @@ struct BulkEditorView: View {
                     Image(systemName: "chevron.down").font(.caption)
                 }
                 .frame(maxWidth: .infinity)
-            }
-            .alert("대상 앱을 바꿀까요?", isPresented: Binding(get: { model.pendingBulk != nil }, set: { if !$0 { model.cancelPendingBulk() } })) {
-                Button("취소", role: .cancel) { model.cancelPendingBulk() }
-                Button("바꾸기", role: .destructive) { model.confirmPendingBulk() }
-            } message: {
-                Text(Self.confirmMessage(selected: model.selectedKeys.count, plan: model.pendingBulk, appName: model.bulkApp?.name ?? ""))
             }
             .popover(isPresented: $pickerOpen, arrowEdge: .bottom) {
                 AppPickerView(catalog: model.catalog) { entry in
@@ -147,8 +148,8 @@ struct BulkEditorView: View {
                 }
                 Spacer()
                 Button("장치에서 미리보기") { model.previewBulk() }
-                    .disabled(!model.previewAvailability.isReady || model.bulkPreviewColor == nil)
-                    .help(model.previewAvailability.message ?? "고른 색을 선택한 키 중 가장 작은 번호 하나의 LED에 잠깐 켭니다(저장하지 않음)")
+                    .disabled(!model.previewAvailability.isReady || model.bulkPreviewColor == nil || model.bulkEffectEdit?.problem != nil)
+                    .help(model.previewAvailability.message ?? "고른 색과 효과를 선택한 키 중 가장 작은 번호 하나의 LED에 잠깐 켭니다(저장하지 않음)")
             }
             if let message = model.previewAvailability.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
@@ -177,19 +178,38 @@ struct BulkEditorView: View {
         }
     }
 
+    private var effectSection: some View {
+        LEDEffectEditorView(
+            value: Binding(
+                get: {
+                    if let edit = model.bulkEffectEdit { return edit }
+                    if case .same(let effect) = model.bulkEffectValue { return LEDEffectEdit(effect: effect) }
+                    if case .unset = model.bulkEffectValue { return LEDEffectEdit() }
+                    return nil
+                },
+                set: { model.bulkEffectEdit = $0 }
+            ),
+            showsMixedValue: model.bulkEffectValue == .mixed
+        )
+    }
+
     // MARK: 안내
 
     @ViewBuilder private var notes: some View {
-        if let plan = model.bulkPlan, !plan.skippedKeys.isEmpty {
-            Text("바인딩이 없는 키 \(plan.skippedKeys.count)개는 대상 앱을 정하지 않으면 색이 적용되지 않습니다 (키 \(plan.skippedKeys.map(String.init).joined(separator: ", ")))")
+        let keys = model.bulkInput.isEmpty ? model.bulkSkippedKeys : model.bulkPlan?.skippedKeys ?? []
+        if keys.isEmpty {
+            Color.clear.accessibilityHidden(true)
+        } else {
+            Text("대상 앱이 없는 키 \(keys.count)개에는 색과 효과가 적용되지 않습니다")
                 .font(.caption).foregroundStyle(.orange)
+                .help("키 \(keys.map(String.init).joined(separator: ", "))")
         }
     }
 
     private var rules: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("일괄 지정 규칙 (D8)").font(.caption.bold())
-            Text("• 동작 탭: 대상 앱 · LED 탭: 색")
+            Text("• 동작 탭: 대상 앱 · LED 탭: 색과 효과")
             Text("• 동작은 키를 하나씩 선택해 지정합니다")
             Text("• 선택한 키의 값이 서로 다르면 \"여러 값\"으로 표시")
             Text("• 키 이름은 키마다 따로 입력합니다")

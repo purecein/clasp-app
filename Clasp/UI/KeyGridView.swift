@@ -75,6 +75,14 @@ struct KeyCellView: View {
     let selected: Bool
     let found: Bool
 
+    private var effectLabel: String? {
+        switch info?.effect {
+        case .blink: "깜박임"
+        case .pressFlash: "누름 반응"
+        case .steady, nil: nil
+        }
+    }
+
     var body: some View {
         let tint = info?.color.map { Color($0) }
         VStack(alignment: .leading, spacing: 2) {
@@ -101,9 +109,19 @@ struct KeyCellView: View {
                         .font(.caption).foregroundStyle(kind == .noAction ? .secondary : .primary).lineLimit(1)
                 }
             }
-            RoundedRectangle(cornerRadius: 2)
-                .fill(tint ?? Color.clear)
-                .frame(width: 28, height: 4)
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(tint ?? Color.clear)
+                    .frame(width: 28, height: 4)
+                Spacer(minLength: 0)
+                // 효과 이름은 켜짐 유지가 아닐 때만(화면 설계 9절)
+                if let effectLabel {
+                    Text(effectLabel)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
         }
         .padding(8)
         .frame(width: 132, height: 84)

@@ -70,8 +70,13 @@ struct KeyEditorView: View {
     @ViewBuilder private func ledTab(_ edit: KeyEdit) -> some View {
         section("LED 색 (켜짐)") { colorSection(edit) }
             .disabled(edit.app == nil)
+        LEDEffectEditorView(value: Binding(
+            get: { model.edit?.effect },
+            set: { if let effect = $0 { model.edit?.effect = effect } }
+        ))
+        .disabled(edit.app == nil)
         if edit.app == nil {
-            Text("대상 앱을 고르면 LED 색을 정할 수 있습니다 (동작 탭)").font(.caption).foregroundStyle(.secondary)
+            Text("대상 앱을 고르면 LED 색과 효과를 정할 수 있습니다 (동작 탭)").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -190,8 +195,8 @@ struct KeyEditorView: View {
                 }
                 Spacer()
                 Button("장치에서 미리보기") { model.previewSingle() }
-                    .disabled(!model.previewAvailability.isReady || edit.colorValue == nil)
-                    .help(model.previewAvailability.message ?? "고른 색을 이 키 LED에 잠깐 켭니다(저장하지 않음)")
+                    .disabled(!model.previewAvailability.isReady || edit.colorValue == nil || edit.effect.problem != nil)
+                    .help(model.previewAvailability.message ?? "고른 색과 효과를 이 키 LED에 잠깐 켭니다(저장하지 않음)")
             }
             if let message = model.previewAvailability.message {
                 Text(message).font(.caption).foregroundStyle(.secondary)
