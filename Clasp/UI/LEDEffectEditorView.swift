@@ -92,7 +92,7 @@ struct LEDEffectEditorView: View {
         }
         switch edit.flashTrigger {
         case .pressLightUp:
-            return "처음 켜짐 → 누르면 한 번 깜박이고 꺼짐. 꺼진 상태에서 누르면 켜졌다가 서서히 꺼짐."
+            return "처음 켜짐 → 누르면 서서히 꺼짐. 꺼진 상태에서 누르면 완전히 켜진 뒤 서서히 꺼짐."
         case .pressFadeIn:
             return "처음 꺼짐 → 누르면 서서히 켜짐. 켜진 상태에서 누르면 꺼졌다가 서서히 켜짐."
         }
