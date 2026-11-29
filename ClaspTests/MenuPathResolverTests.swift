@@ -48,6 +48,36 @@ struct MenuPathResolverTests {
         #expect(node.title == "JPEG")
     }
 
+    @Test func trimsEveryStepAndResolvesTheFirstMatchingTitle() throws {
+        let nav = FakeNav(roots: [
+            FakeItem(title: " File\t", children: [
+                FakeItem(title: "\nPresets ", children: [
+                    FakeItem(title: "\t Save  Copy \n"),
+                    FakeItem(title: "Save  Copy"),
+                ]),
+            ]),
+        ])
+        let savedPath = ["File", "Presets", "Save  Copy"]
+        let typedPath = ["\tFile\n", " Presets\t", "\nSave  Copy "]
+
+        for path in [savedPath, typedPath] {
+            let node = try MenuPathResolver.resolve(path: path, in: nav).get()
+            #expect(node.title == "\t Save  Copy \n")
+        }
+        let differentInteriorSpacing = MenuPathResolver.resolve(path: ["File", "Presets", "Save Copy"], in: nav)
+        #expect(differentInteriorSpacing.failureValue == .notFound(
+            step: 3, title: "Save Copy", available: ["Save  Copy", "Save  Copy"]
+        ))
+    }
+
+    @Test func blankStepDoesNotMatchSeparators() {
+        let nav = FakeNav(roots: [
+            FakeItem(title: "File", children: [FakeItem(title: ""), FakeItem(title: " \t\n")]),
+        ])
+        let result = MenuPathResolver.resolve(path: ["File", "\t "], in: nav)
+        #expect(result.failureValue == .notFound(step: 2, title: "", available: []))
+    }
+
     @Test func notFoundReportsStepAndAvailableTitles() {
         let nav = FakeNav(roots: tree)
         let r = MenuPathResolver.resolve(path: ["File", "Export with Preset", "PNG"], in: nav)

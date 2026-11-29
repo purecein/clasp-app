@@ -145,7 +145,7 @@ struct SettingsDraftTests {
         ed.kind = .menu
         #expect(ed.action == nil)
         #expect(ed.incompleteNote != nil)
-        ed.menuPath = [" File ", "Export"]
+        ed.menuPath = [" \tFile\n", "\nExport\t "]
         #expect(ed.action == .menu(path: ["File", "Export"]))
         ed.kind = .none
         #expect(ed.action == nil)

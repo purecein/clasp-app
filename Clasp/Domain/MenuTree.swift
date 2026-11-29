@@ -6,7 +6,7 @@
 import Foundation
 
 /// 앱 메뉴에서 고르기(제안 ①)용 메뉴 트리 노드. 순수 값(AX와 무관).
-/// `path`는 메뉴 막대부터 이 항목까지의 제목 배열로, 그대로 `ActionSpec.menu(path:)`에 넣어 `MenuPathResolver`가 찾는다.
+/// `path`는 메뉴 막대부터 이 항목까지 앞뒤 공백을 뺀 제목 배열이다.
 nonisolated struct MenuTreeNode: Sendable, Equatable, Identifiable {
     /// 형제 사이 위치로 만든 식별자(제목이 같은 항목이 있어도 겹치지 않는다). 예: "1.3.2"
     var id: String
@@ -42,9 +42,8 @@ nonisolated struct MenuTreeResult: Sendable, Equatable {
 }
 
 /// 메뉴 트리 읽기(순수). 경로 규칙은 `MenuPathResolver`와 같다:
-/// - 제목은 정확히 일치해야 한다. 구분선(빈 제목)은 목록에서 뺀다.
-/// - 같은 단계에 같은 제목이 둘 이상이면 resolve는 첫 번째를 고르므로, 두 번째부터는 고를 수 없게 한다.
-/// - 앞뒤 공백이 있는 제목은 동작 편집이 공백을 잘라 저장해서 정확 일치가 깨지므로 고를 수 없게 한다.
+/// - 제목은 앞뒤 공백을 빼서 비교한다. 공백을 빼면 빈 제목인 항목은 목록에서 뺀다.
+/// - 같은 단계에 공백을 뺀 제목이 둘 이상이면 두 번째부터 그 항목과 하위 항목을 고를 수 없다.
 /// - 메뉴 막대 항목(1단계)과 하위 메뉴가 있는 항목은 누르는 대상이 아니라 고를 수 없다.
 /// - 비활성 항목은 고를 수 있다(선택 상태 등에 따라 실행할 때는 활성일 수 있다). 지금 비활성임을 표시만 한다.
 nonisolated enum MenuTreeBuilder {
@@ -52,37 +51,42 @@ nonisolated enum MenuTreeBuilder {
         var result = MenuTreeResult()
         var count = 0
 
-        func walk(_ nodes: [Nav.Node], parentPath: [String], idPrefix: String) -> [MenuTreeNode] {
+        func walk(
+            _ nodes: [Nav.Node], parentPath: [String], idPrefix: String, ancestorIsDuplicate: Bool
+        ) -> [MenuTreeNode] {
             var out: [MenuTreeNode] = []
             var seenTitles: Set<String> = []
             for (index, node) in nodes.enumerated() {
                 guard count < maxNodes else { result.truncated = true; break }
                 let title = (try? nav.title(of: node)) ?? ""
-                if title.isEmpty { continue }  // 구분선
+                let trimmedTitle = MenuTitle.trimmed(title)
+                guard !trimmedTitle.isEmpty else { continue }
                 count += 1
                 let depth = parentPath.count
-                let path = parentPath + [title]
+                let path = parentPath + [trimmedTitle]
+                let duplicate = !seenTitles.insert(trimmedTitle).inserted
+                let hasDuplicateInPath = ancestorIsDuplicate || duplicate
                 let enabled = (try? nav.isEnabled(node)) ?? true
                 var children: [MenuTreeNode] = []
                 var readFailed = false
                 if depth + 1 < maxDepth {
                     do {
-                        children = walk(try nav.children(of: node), parentPath: path, idPrefix: "\(idPrefix)\(index).")
+                        children = walk(
+                            try nav.children(of: node), parentPath: path, idPrefix: "\(idPrefix)\(index).",
+                            ancestorIsDuplicate: hasDuplicateInPath
+                        )
                     } catch {
                         readFailed = true
                         result.readFailures += 1
                     }
                 }
-                let duplicate = !seenTitles.insert(title).inserted
                 var reason: String?
                 if depth == 0 {
                     reason = "메뉴 막대 항목"
+                } else if hasDuplicateInPath {
+                    reason = "같은 제목이 앞에 있어 경로로 구분할 수 없음"
                 } else if !children.isEmpty {
                     reason = "하위 메뉴가 있는 항목"
-                } else if duplicate {
-                    reason = "같은 제목이 앞에 있어 경로로 구분할 수 없음"
-                } else if title != title.trimmingCharacters(in: .whitespaces) {
-                    reason = "제목 앞뒤에 공백이 있음"
                 }
                 out.append(MenuTreeNode(
                     id: "\(idPrefix)\(index)", title: title, path: path, enabled: enabled,
@@ -93,7 +97,7 @@ nonisolated enum MenuTreeBuilder {
         }
 
         do {
-            result.roots = walk(try nav.rootItems(), parentPath: [], idPrefix: "")
+            result.roots = walk(try nav.rootItems(), parentPath: [], idPrefix: "", ancestorIsDuplicate: false)
         } catch let e as MenuAccessError {
             result.error = "메뉴 막대를 읽지 못함: AX 오류 \(e.code) (속성 \(e.attribute))"
         } catch {

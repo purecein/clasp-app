@@ -34,7 +34,7 @@ struct MenuTreeTests {
             TItem(title: "New", shortcut: "⌘N"),
             TItem(title: ""),  // 구분선
             TItem(title: "Export with Preset", children: [
-                TItem(title: "JPEG"),
+                TItem(title: "JPEG", shortcut: "⌘J"),
                 TItem(title: "Print", enabled: false),
                 TItem(title: "JPEG"),  // 같은 제목(둘째)
             ]),
@@ -68,7 +68,8 @@ struct MenuTreeTests {
         #expect(!node("JPEG", nth: 1).selectable)  // 같은 제목의 둘째는 resolve가 첫째를 고른다
         #expect(node("Close").selectable)  // 비활성은 고를 수 있다
         #expect(!node("Close").enabled)
-        #expect(!node(" Padded ").selectable)  // 공백은 저장 시 잘려 일치가 깨진다
+        #expect(node(" Padded ").selectable)
+        #expect(node(" Padded ").path == ["File", "Padded"])
         #expect(!node("Empty").selectable)
         #expect(node("Empty").children.isEmpty)
     }
@@ -78,15 +79,48 @@ struct MenuTreeTests {
         let nav = TNav(roots: tree)
         let all = flatten(MenuTreeBuilder.build(of: nav).roots)
         let selectable = all.filter(\.selectable)
-        #expect(selectable.count == 4)  // New, JPEG(첫째), Print, Close
+        #expect(selectable.count == 5)  // New, JPEG(첫째), Print, Close, Padded
         for node in selectable {
             let r = MenuPathResolver.resolve(path: node.path, in: nav)
             if node.enabled {
-                #expect(try r.get().title == node.title, "경로 \(node.path)")
+                let resolved = try r.get()
+                #expect(resolved.title == node.title, "경로 \(node.path)")
+                #expect(resolved.shortcut == node.shortcut, "경로 \(node.path)")
             } else {
                 #expect(r == .failure(.disabled(step: node.path.count, title: node.title)), "경로 \(node.path)")
             }
         }
+    }
+
+    @Test func trimsPickerPathsAndDisablesLaterDuplicateBranchesAndLeaves() throws {
+        let nav = TNav(roots: [
+            TItem(title: "\tFile ", children: [
+                TItem(title: "\nPresets\t", children: [
+                    TItem(title: "\t Save Copy \n"),
+                    TItem(title: "Save Copy"),
+                    TItem(title: " \t\n"),
+                ]),
+                TItem(title: "Presets", children: [TItem(title: "Other")]),
+            ]),
+        ])
+        let file = try #require(MenuTreeBuilder.build(of: nav).roots.first)
+        #expect(file.children.count == 2)
+        let first = try #require(file.children.first)
+        #expect(first.children.count == 2)
+        let leaf = try #require(first.children.first)
+        let duplicate = try #require(first.children.last)
+        let laterBranch = try #require(file.children.last)
+        let unreachableLeaf = try #require(laterBranch.children.first)
+
+        #expect(leaf.selectable)
+        #expect(leaf.path == ["File", "Presets", "Save Copy"])
+        #expect(try MenuPathResolver.resolve(path: leaf.path, in: nav).get().title == leaf.title)
+        #expect(duplicate.path == leaf.path)
+        #expect(!duplicate.selectable)
+        #expect(laterBranch.path == first.path)
+        #expect(!laterBranch.selectable)
+        #expect(!unreachableLeaf.selectable)
+        #expect(unreachableLeaf.unselectableReason == duplicate.unselectableReason)
     }
 
     /// ActionEditor가 경로 제목의 앞뒤 공백을 잘라 저장하므로, 고른 경로는 잘려도 그대로여야 한다.

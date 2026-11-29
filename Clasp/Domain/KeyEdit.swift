@@ -66,7 +66,7 @@ nonisolated struct ActionEditor: Sendable, Equatable {
             guard !steps.isEmpty, steps.allSatisfy({ $0.combo != nil && $0.delay.valid }) else { return nil }
             return .keySequence(steps.map { KeyStep(combo: $0.combo!, delayMs: $0.delay.value) })
         case .menu:
-            let path = menuPath.map { $0.trimmingCharacters(in: .whitespaces) }
+            let path = menuPath.map(MenuTitle.trimmed)
             guard !path.isEmpty, !path.contains(where: \.isEmpty) else { return nil }
             return .menu(path: path)
         case .activateApp: return .activateApp

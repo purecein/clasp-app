@@ -54,6 +54,12 @@ nonisolated enum MenuLookupError: Error, Sendable, Equatable {
     }
 }
 
+nonisolated enum MenuTitle {
+    static func trimmed(_ title: String) -> String {
+        title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 nonisolated enum MenuPathResolver {
     /// 제목 배열을 따라 메뉴 막대부터 내려가 마지막 항목을 돌려준다(누르지 않는다).
     /// 중간·마지막 항목이 비활성이면 .disabled.
@@ -62,25 +68,26 @@ nonisolated enum MenuPathResolver {
     ) -> Result<Nav.Node, MenuLookupError> {
         guard !path.isEmpty else { return .failure(.emptyPath) }
         var step = 1
-        var title = path[0]
+        var title = MenuTitle.trimmed(path[0])
         do {
             var candidates = try nav.rootItems()
             var matched: Nav.Node?
-            for (index, wanted) in path.enumerated() {
+            for (index, component) in path.enumerated() {
                 step = index + 1
-                title = wanted
+                title = MenuTitle.trimmed(component)
                 var found: Nav.Node?
                 var available: [String] = []
                 for node in candidates {
-                    let t = try nav.title(of: node)
-                    if t == wanted, found == nil { found = node }
-                    if !t.isEmpty { available.append(t) }
+                    let candidateTitle = MenuTitle.trimmed(try nav.title(of: node))
+                    guard !candidateTitle.isEmpty else { continue }
+                    if candidateTitle == title, found == nil { found = node }
+                    available.append(candidateTitle)
                 }
                 guard let node = found else {
-                    return .failure(.notFound(step: step, title: wanted, available: available))
+                    return .failure(.notFound(step: step, title: title, available: available))
                 }
                 guard try nav.isEnabled(node) else {
-                    return .failure(.disabled(step: step, title: wanted))
+                    return .failure(.disabled(step: step, title: title))
                 }
                 matched = node
                 if index < path.count - 1 { candidates = try nav.children(of: node) }
