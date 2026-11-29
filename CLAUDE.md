@@ -2,7 +2,7 @@
 macOS 메뉴바 앱. SayoDevice 6x4F(24키 USB 키패드)의 키를 앱별 동작에 매핑하고, 키 LED로 대상 앱의 실행 여부를 보여 준다.
 
 ## 문서
-- docs/clasp-design.md: 설계 문서(기준). 결정은 4장 D1~D14, 8.8, 11장
+- docs/clasp-design.md: 설계 문서(기준). 결정은 4장 D1~D15, 8.8, 11장
 - docs/clasp-ui.html: 화면 설계
 - docs/clasp-preflight-report.md: 장치·프로토콜 사전 확인(프레임 바이트, 체크섬 근거)
 - docs/clasp-action-research.md: 앱별 동작 사전조사
@@ -19,7 +19,7 @@ macOS 메뉴바 앱. SayoDevice 6x4F(24키 USB 키패드)의 키를 앱별 동�
 - 비공개 API(CGEventCopyIOHIDEvent, IOHIDEventGetSenderID 등)는 EventSuppressor 안에서만, dlsym으로 찾고 없으면 그 기능을 끈 채 동작한다
 - 장치 쓰기: 읽기 → 바이트 패치 → 체크섬 재계산 → 쓰기 → 에코 확인(설계 6.6), 쓰기는 직렬 큐 하나로. 런타임 LED 쓰기는 Save하지 않는다(D4)
 - 프레임 인덱스는 reportID를 제외한 63바이트의 [0]부터 센다(사전 확인 문서와 같은 기준)
-- 동작은 대상 앱이 최전면일 때만 그 PID로 보낸다. 앞에 없으면 실행하지 않는다. 대상 앱을 앞으로 가져오는 코드는 설정 창 실행해 보기(②)에만 둔다(D2)
+- 동작은 대상 앱이 최전면일 때만 그 PID로 보낸다. 앞에 없으면 실행하지 않는다. 대상 앱을 앞으로 가져오는 코드는 앱 열기 동작(D15)과 설정 창 실행해 보기(②)에만 두고, 둘은 같은 활성화 코드(AppActivator)를 쓴다(D2)
 - 테스트 데이터는 사전 확인 문서, hidprobe2.swift, docs/reference/captures/의 실제 장치 캡처에 기록된 바이트만 쓴다. 지어내지 않는다
 - 로그: OSLog subsystem "Clasp", category device / input / action / led / ui
 
