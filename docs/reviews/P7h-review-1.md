@@ -1,6 +1,6 @@
 # P7h 인수 검증 1 — 앱 열기 동작 (D15)
 
-- 판정: PENDING_MANUAL_VERIFICATION (자동 검증 통과, 장치·화면 관찰 남음)
+- 판정: PASS (사용자 확인 1~7 정상, 2026-11-29). 활성화 방식 로그 값은 미기록
 - 대상: c0985fa 위 작업 트리 (Codex P7h-1, status PARTIAL = 수동 확인 대기, 보고서 docs/reports/P7h-P7h-1.md)
 
 | 인수 조건 | 상태 | 근거 |
