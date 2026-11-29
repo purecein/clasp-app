@@ -1864,3 +1864,27 @@ d702d10
 - `.opencode/agents/implementer.md`: stale verifier 참조 2곳 수정.
 - `CLAUDE.md`는 미변경(Claude Code용).
 - 이번 P7g 수정 루프부터 검증은 오케스트레이터가 직접 수행.
+
+## 인계 처리 (2026-11-29, Claude Code 복귀)
+- 인계 점검: docs/reviews/takeover-review-1.md
+- 사용자 결정: (1) CLAUDE.md 두 줄(D1~D15, D2에 D15·AppActivator) 메인 세션이 고침(48c1488) (2) 단계 브랜치를 쓰지 않고 main으로 합침(wip/p7g-local fast-forward 후 삭제) (3) OpenCode 파일 삭제(0b71151) (4) P7s를 처음부터 다시 — 로컬 LLM의 P7s·P7g 코드를 P7f 통과 시점(5846046)으로 되돌림(bfe201c). 되돌린 커밋 d702d10·54b06be는 기록으로 남아 참고 가능 (5) 태그: P7g-pass·P7s-pass 삭제, P7f-pass를 5846046에
+- 위 "P7s"·"P7g" 절(로컬 LLM 기록)은 참고 기록이다. P7g 사용자 확인에서 나온 B1~B5는 P7g를 다시 할 때 반영한다
+
+## P7s 설정 창 구조 정리: 사이드바, 키 상세 동작·LED 탭 (다시)
+
+### 시작 커밋
+bfe201c
+
+### 이전 시도에서 가져올 사용자 결정·확인 사항
+- 사이드바 "키 배치" 아이콘: `square.grid.4x3`은 이 시스템에 없음 → 사용자 결정 `square.grid.3x2`
+- 이전 시도에서 창 최소 폭이 사이드바+내용을 담지 못해 사이드바가 안 보였음(사용자 확인 1번 실패 후 수정)
+
+### 한 일
+
+### 설계와 달라진 점
+
+### 사용자 확인 필요 항목
+
+### 다음 단계로 넘길 것
+
+### 검증 결과
