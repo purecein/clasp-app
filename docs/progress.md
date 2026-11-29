@@ -1924,3 +1924,4 @@ bfe201c
 - 스택 요약(Clasp 프레임 없음, 전부 시스템): SwiftUI `App.main` → RunLoop → FrontBoardServices `FBSWorkspaceScenesClient createSceneWithIdentity…`(씬 생성) → AppKit 창 `_setFrameCommon:display:` → 뷰 `setFrame:` → frame 변경 알림 옵저버(AppKit 내부) → 창 `_setFrameCommon:display:` → `_layoutViewTree` → `layoutSubtreeIfNeeded` → `_NSDetectedLayoutRecursion`.
 - 비교: P7s 이전(bfe201c) 빌드에서도 같은 스택으로 같은 중단점이 걸린다 → P7s 변경과 무관, 이전부터 있던 것.
 - 판단: SwiftUI/AppKit 내부의 창 프레임 설정·레이아웃 재진입(씬 생성 시점)이며 Clasp 코드가 호출하는 곳이 없어 코드로 막을 수 없다. 코드 수정 없음. AppKit이 "한 번만 기록, 앞으로 깨질 수 있음"이라고 한 경고이며 동작에는 영향이 없다.
+- 2026-11-29 P7s-review-4: 통과(코드 수정 없음). 레이아웃 재귀 경고는 앱 시작 때 AppKit 내부(창 프레임 변경 알림 재진입)에서 나오며 P7s 이전에도 있었다. 태그 P7s-pass를 이 기록 뒤로 옮김. P7s 사용자 확인 완료
