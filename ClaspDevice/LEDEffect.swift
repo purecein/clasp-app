@@ -64,15 +64,15 @@ public enum LEDEffectShape: String, Sendable, Equatable {
     }
 }
 
-/// 누를 때 트리거(설계 D14 누를 때 표).
+/// 누를 때 선택지. rawValue는 설정 파일에 저장하는 이름이다(설계 6.1).
 public enum LEDEffectTrigger: String, Sendable, Equatable {
     case pressLightUp
     case pressFadeIn
 
-    /// Trigger Event 값(F17): Press Light Up 1(바로, 기본), Press Fade In 3(서서히).
+    /// Trigger Event 값(D14 v0.26): Release Fade In 4(바로, 기본), Press Fade In 3(서서히).
     public var triggerValue: UInt8 {
         switch self {
-        case .pressLightUp: 1
+        case .pressLightUp: 4
         case .pressFadeIn: 3
         }
     }

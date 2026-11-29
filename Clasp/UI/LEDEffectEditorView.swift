@@ -73,11 +73,29 @@ struct LEDEffectEditorView: View {
                 } else if let speedHelp {
                     Text(speedHelp).font(.caption).foregroundStyle(.secondary)
                 }
+                if value?.kind == .pressFlash {
+                    Text(pressFlashHelp)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: 150, alignment: .topLeading)
+            .frame(height: 200, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var pressFlashHelp: String {
+        guard edit.flashShape == .blinkOnce else {
+            return "누르면 고른 모양으로 반응합니다. 반응 전후 상태는 ‘한 번 깜박’에서 확인했습니다."
+        }
+        switch edit.flashTrigger {
+        case .pressLightUp:
+            return "처음 켜짐 → 누르면 한 번 깜박이고 꺼짐. 꺼진 상태에서 누르면 켜졌다가 서서히 꺼짐."
+        case .pressFadeIn:
+            return "처음 꺼짐 → 누르면 서서히 켜짐. 켜진 상태에서 누르면 꺼졌다가 서서히 켜짐."
+        }
     }
 
     private var speedHelp: String? {

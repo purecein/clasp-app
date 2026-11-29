@@ -181,7 +181,7 @@ struct CapturedFrameTests {
         let shapes: [(LEDEffectShape, UInt8, UInt8)] = [
             (.blinkOnce, 9, 50), (.breathingOnce, 3, 50), (.fadeIn, 15, 100), (.fadeOut, 14, 100),
         ]
-        let triggers: [(LEDEffectTrigger, UInt8)] = [(.pressLightUp, 1), (.pressFadeIn, 3)]
+        let triggers: [(LEDEffectTrigger, UInt8)] = [(.pressLightUp, 4), (.pressFadeIn, 3)]
         for (shape, lightMode, on) in shapes {
             for (trigger, triggerByte) in triggers {
                 let effect = LEDEffect.pressFlash(shape: shape, trigger: trigger, speed: .normal, onMs: nil)
