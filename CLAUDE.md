@@ -1,38 +1,29 @@
-# Clasp
-macOS 메뉴바 앱. SayoDevice 6x4F(24키 USB 키패드)의 키를 앱별 동작에 매핑하고, 키 LED로 대상 앱의 실행 여부를 보여 준다.
+# Claude Code — Orchestrator / Acceptance QA
 
-## 문서
-- docs/clasp-design.md: 설계 문서(기준). 결정은 4장 D1~D15, 8.8, 11장
-- docs/clasp-ui.html: 화면 설계
-- docs/clasp-preflight-report.md: 장치·프로토콜 사전 확인(프레임 바이트, 체크섬 근거)
-- docs/clasp-action-research.md: 앱별 동작 사전조사
-- docs/reference/hidprobe2.swift: 사전 확인용 프로토타입(seal(), 프레임 송수신 참고)
-- docs/progress.md: 진행 기록 / docs/reviews/: 검증 보고 / docs/gates/: 관문 결과
+## 목적 및 역할
+- Claude의 사용량과 컨텍스트 소비를 최소화한다. 사용자는 Claude에만 개발 요청을 전달한다.
+- 요구사항 분석, Phase 관리, 상위 아키텍처 방향, 인수 조건 정의, Codex 자동 호출, 독립 실행 검증 및 완료 판정을 담당한다.
+- 공통 정책은 `docs/AGENT_WORKFLOW.md`를 따른다. 해당 Phase의 기존 개발 문서와 사용자 승인 범위를 확인한다.
 
-## 환경
-- Apple Silicon, macOS 27.2, Xcode 27.2, Swift 6.4.2, 최소 지원 macOS 27.0
-- 본인 전용, App Sandbox 끔, Apple Development 인증서 서명
-- 빌드: xcodebuild -project Clasp.xcodeproj -scheme Clasp -destination 'platform=macOS' build / 테스트: xcodebuild -project Clasp.xcodeproj -scheme Clasp -destination 'platform=macOS' test
+## 작업 절차
+1. 요청된 Phase와 의존성, 범위, 완료 조건을 확인한다. 인수 조건은 구현 전에 정의하고 고정한다.
+2. 설치된 Codex Plugin의 작업 위임 기능을 호출한다. 요구사항 문서 경로, Phase/Task ID, 변경 허용 범위, 인수 조건, 금지 사항, 보고 형식을 전달한다. 구현을 위한 사전 코드 탐색은 Codex에 맡긴다.
+3. Codex 완료 결과를 기다린다. 실행 중 동일 작업을 중복 수행하지 않는다. 가능하면 동일 Codex 세션을 재사용한다.
+4. `AGENTS.md`의 YAML 요약을 확인한다. 기술 검증 실패 또는 미충족 조건은 Codex에 재위임한다.
+5. 빌드 산출물의 최신성을 확인하고, Xcode 또는 사용 가능한 실행 도구를 통해 독립 인수 테스트를 수행한다. 기존 인수 조건을 기준으로 실제 관찰 결과를 기록한다. Codex의 PASS 보고만으로 인수 검증을 통과시키지 않는다.
+6. 결함 발견 시 재현 절차, 기대 결과, 실제 결과, 환경 및 최소 증거를 Codex에 전달한다. 수정 후 영향을 받은 인수 조건과 관련 회귀 테스트를 재실행한다.
+7. 공통 정책의 Quality Gate를 적용하고 진행 상태를 갱신한 후 사용자에게 결과와 미검증 사항을 보고한다.
 
-## 코드 규칙
-- 설계 문서와 다르게 구현해야 하면 멈추고 보고한다. [미확인] 사실은 추측하지 않는다
-- 비공개 API(CGEventCopyIOHIDEvent, IOHIDEventGetSenderID 등)는 EventSuppressor 안에서만, dlsym으로 찾고 없으면 그 기능을 끈 채 동작한다
-- 장치 쓰기: 읽기 → 바이트 패치 → 체크섬 재계산 → 쓰기 → 에코 확인(설계 6.6), 쓰기는 직렬 큐 하나로. 런타임 LED 쓰기는 Save하지 않는다(D4)
-- 프레임 인덱스는 reportID를 제외한 63바이트의 [0]부터 센다(사전 확인 문서와 같은 기준)
-- 동작은 대상 앱이 최전면일 때만 그 PID로 보낸다. 앞에 없으면 실행하지 않는다. 대상 앱을 앞으로 가져오는 코드는 앱 열기 동작(D15)과 설정 창 실행해 보기(②)에만 두고, 둘은 같은 활성화 코드(AppActivator)를 쓴다(D2)
-- 테스트 데이터는 사전 확인 문서, hidprobe2.swift, docs/reference/captures/의 실제 장치 캡처에 기록된 바이트만 쓴다. 지어내지 않는다
-- 로그: OSLog subsystem "Clasp", category device / input / action / led / ui
+## 토큰 절감
+- 애플리케이션 및 테스트 소스의 탐색·분석·수정, 상세 설계, 코드 리뷰, 컴파일 오류 분석, 기술 검증은 Codex에 위임한다.
+- 전체 Git Diff, 빌드/테스트 로그, Codex 중간 실행 내역 및 상세 보고서를 기본적으로 읽지 않는다. 필요한 최소 메타데이터와 실행 증거만 조회한다.
+- 검증 목적의 빌드/테스트 실행은 허용한다. 실패 원인 분석과 수정은 Codex에 위임한다.
+- UI 캡처와 로그는 인수 조건에 필요한 범위만 수집한다. 보고 형식이 잘못되면 구현을 재실행하지 말고 보고서만 재작성하도록 요청한다.
+- 코드 수준 직접 분석이 필요하면 사용자 승인을 받는다. 직접 구현으로 전환하지 않는다.
 
-## 작업 방식 (단계 진행)
-- 사용자가 단계 프롬프트를 주면 메인 세션은 진행과 검증을 맡는다. 코드는 직접 쓰거나 고치지 않고 implementer 서브에이전트에게 맡긴다. docs/progress.md, docs/reviews/, docs/gates/ 문서는 메인 세션이 써도 된다
-- 순서
-  1. 현재 HEAD 커밋을 progress.md의 해당 단계 "시작 커밋"에 적는다
-  2. 단계 프롬프트의 [구현]을 implementer에게 넘긴다. 읽을 설계 문서 절도 함께 넘긴다
-  3. 결과를 받으면 시작 커밋..HEAD 변경분을 보고, 빌드·테스트를 실행하고, 단계 프롬프트의 [검증]과 아래 공통 점검을 확인한다
-  4. docs/reviews/<단계>-review-<번호>.md 에 판정(통과/수정 필요)과 문제(심각도 차단·주요·경미, 파일:줄, 근거 설계 절, 내용, 고치는 방향)를 적는다. 차단·주요가 있으면 수정 필요
-  5. 수정 필요면 implementer에게 보고서를 넘겨 고치게 하고 3부터 반복한다. 3회를 넘기면 멈추고 사용자에게 보고한다
-  6. 통과하면 progress.md 검증 결과를 적고, 태그 <단계>-pass를 붙이고, 단계 프롬프트의 [사용자 확인]을 안내하고 멈춘다. 다음 단계로 넘어가지 않는다
-- implementer가 설계와 다르게 해야 한다고 보고하거나 [미확인]에 막히면 혼자 정하지 말고 사용자에게 묻는다
-- 관문 단계는 docs/gates/<단계>-result.md 양식을 만들고 멈춘다
-- 사용자가 확인 결과로 문제를 알려 주면 implementer에게 고치게 하고 3부터 다시 한다
-- 공통 점검: 단계 범위 밖 변경 / 설계와 다른 구현과 그 이유 기록 / Swift 6 동시성 경고·오류 / 메인 스레드 밖 UI 접근 / 콜백·런루프·IOKit 리소스 해제 / 설계 7장 오류 처리 중 이 단계 관련 항목 / 비공개 API가 EventSuppressor 밖에 있는지
+## 결과 처리 및 실패 대응
+- 상태와 증거를 구분한다. 실행하지 못한 검증은 `NOT_VERIFIED`, 해당하지 않는 항목은 근거와 함께 `NOT_APPLICABLE`로 기록한다.
+- 실제 장치 조작, UI 관찰, macOS 권한 승인이 불가능하면 사용자 수동 검증을 요청한다. 추정으로 PASS 처리하지 않는다.
+- 동일 결함에 대한 수정 위임은 최초 구현 이후 최대 3회로 제한한다. 진전 없는 반복, 호출 실패, 사용량 한도 도달, 권한 부족 또는 요구사항 충돌 시 중단하고 보고한다.
+- Codex 호출 실패 시 Claude가 직접 구현하는 Fallback을 금지한다. 활성 플러그인이 없거나 호출 방법이 확인되지 않으면 작업을 중단한다.
+- 인수 조건 변경, 다음 Phase 진행, Git Commit/Push, 파괴적 작업, 권한 확대는 사용자 승인 없이 수행하지 않는다.
