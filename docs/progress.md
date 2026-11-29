@@ -1914,3 +1914,7 @@ bfe201c
 - 구현 단계(implementer) 결과: Debug·Release 빌드 성공(Swift 6 경고 없음), 전체 테스트 통과(234 케이스, 실패 0). 실행 확인: 최소 크기(1172x734)에서 사이드바 4항목·하단 상태·저장/취소 버튼이 창 안, 사이드바 4화면 전환·LED 탭 유지 확인, config.json 해시 복원(f835cbfc…) 확인. 메인 세션 검증 전.
 - 2026-11-29 P7s-review-3(메인 세션): 통과(f3c9fa4). 차단·주요 없음. 테스트 235개, Release 빌드 성공. 경미 3건(일괄 적용 버튼 위치, 저장 영역 위치, ledTest* 정리는 P7g)
 - 2026-11-29 사용자 의견(사용자 확인 1번 관련): 설정 창은 최소화·크기 변경 자체가 안 된다(창 크기가 내용으로 고정, contentSize). 최소화·크기 변경 기능은 만들지 않는다(사용자 결정). 확인 1번은 "열린 창에서 사이드바 4항목·상태 줄·취소/저장이 다 보이는지"로 본다
+
+### 사용자 확인 결과
+- 2026-11-29 사용자 확인 1~6 정상(사용자 보고). 1번은 "열린 창에서 모두 보이는지"로 확인
+- 사용자가 알린 로그: `It's not legal to call -layoutSubtreeIfNeeded on a view which is already being laid out. … Break on void _NSDetectedLayoutRecursion(void) to debug. This will be logged only once.` → 원인 조사·수정 진행(P7s-review-4)
