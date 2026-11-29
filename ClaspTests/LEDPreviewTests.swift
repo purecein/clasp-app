@@ -65,35 +65,21 @@ struct LEDPreviewTests {
         ]
         let preview = LEDPreview(keyId: 0, color: blue, effect: nil, until: t0)
         let running = LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 24, preview: preview)
-        #expect(running[0] == LEDState(color: blue))
-        #expect(running[1] == LEDState(color: red))
+        #expect(running[0] == blue)
+        #expect(running[1] == red)
         // 앱이 꺼져도(종료 알림) 미리보기 키는 미리보기 색을 유지한다
         let quit = LEDPolicy.target(bindings: bindings, running: [], keyCount: 24, preview: preview)
-        #expect(quit[0] == LEDState(color: blue))
+        #expect(quit[0] == blue)
         #expect(quit[1] == .off)
         // 바인딩 없는 키에도 켠다
         let free = LEDPolicy.target(bindings: bindings, running: [], keyCount: 24, preview: LEDPreview(keyId: 9, color: red, effect: nil, until: t0))
-        #expect(free[9] == LEDState(color: red))
-    }
-
-    /// 미리보기의 효과(D14)도 (색, 효과)로 우선한다(P7g). 효과 없으면 steady.
-    @Test func previewUsesItsEffect() {
-        let bindings = [LEDBinding(keyID: 0, bundleId: "a", color: red, hasAction: true)]
-        let preview = LEDPreview(keyId: 0, color: blue,
-                                 effect: .blink(speed: .fast, onMs: nil, offMs: nil), until: t0)
-        let t = LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 4, preview: preview)
-        #expect(t[0] == LEDState(color: blue,
-                                 effect: DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: 25, offTime: 25)))
-        // 효과 없으면 steady
-        let plain = LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 4,
-                                     preview: LEDPreview(keyId: 0, color: blue, effect: nil, until: t0))
-        #expect(plain[0] == LEDState(color: blue))
+        #expect(free[9] == red)
     }
 
     @Test func afterPreviewEndsTargetIsMomentaryState() {
         let bindings = [LEDBinding(keyID: 0, bundleId: "a", color: red, hasAction: true)]
         // 미리보기 중 앱이 실행됐다가: 끝난 시점의 목표는 그 시점 실행 상태를 따른다
-        #expect(LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 24, preview: nil)[0] == LEDState(color: red))
+        #expect(LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 24, preview: nil)[0] == red)
         #expect(LEDPolicy.target(bindings: bindings, running: [], keyCount: 24, preview: nil)[0] == .off)
     }
 

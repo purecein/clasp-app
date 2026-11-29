@@ -63,8 +63,7 @@ nonisolated enum BulkValue<T: Equatable>: Equatable {
 nonisolated struct BulkInput: Sendable, Equatable {
     var app: AppRef?
     var color: RGB?
-    var effect: LEDEffect? = nil
-    var isEmpty: Bool { app == nil && color == nil && effect == nil }
+    var isEmpty: Bool { app == nil && color == nil }
 }
 
 /// 일괄 적용 전에 계산하는 결과 미리보기.
@@ -94,18 +93,13 @@ nonisolated extension DeviceConfig {
         .summarize(keys.map { binding(forKeyID: $0)?.ledColor.hex })
     }
 
-    /// 선택 키의 LED 효과 값(바인딩 없음 = 없음)
-    func bulkEffect(forKeys keys: [Int]) -> BulkValue<LEDEffect> {
-        .summarize(keys.map { binding(forKeyID: $0)?.ledEffect })
-    }
-
     func bulkPlan(keys: [Int], input: BulkInput) -> BulkPlan {
         var withAction = 0, clear: [Int] = [], skipped: [Int] = []
         for k in keys.sorted() {
             let b = binding(forKeyID: k)
             if b?.action != nil { withAction += 1 }
             if let app = input.app, let b, b.app.bundleId != app.bundleId, b.action != nil { clear.append(k) }
-            if input.app == nil, (input.color != nil || input.effect != nil), b == nil { skipped.append(k) }
+            if input.app == nil, input.color != nil, b == nil { skipped.append(k) }
         }
         return BulkPlan(keysWithAction: withAction, clearKeys: clear, skippedKeys: skipped)
     }

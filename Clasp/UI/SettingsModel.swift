@@ -25,10 +25,6 @@ final class SettingsModel {
     /// 일괄 지정 패널의 입력(nil = 바꾸지 않음). 선택이 바뀌거나 적용·취소하면 비운다.
     var bulkApp: AppRef?
     var bulkColorText: String?
-    /// LED 효과 편집 상태(D14). 선택이 바뀔 때 선택 키 요약값으로 초기화(같은 값 = 그 값,
-    /// 여러 값·없음 = 기본값). 초기값과 다르면 적용 대상이 된다.
-    var bulkEffect: LEDEffectEdit = LEDEffectEdit()
-    private var bulkEffectBaseline: LEDEffectEdit = LEDEffectEdit()
     /// Q2 확인을 기다리는 일괄 적용(바꾸기 → 동작 지우고 적용, 취소 → 아무것도 안 함)
     private(set) var pendingBulk: BulkPlan?
     /// 키 찾기로 방금 눌린 칸(잠깐 초록 점선, 화면 설계 5절)
@@ -47,30 +43,8 @@ final class SettingsModel {
     private(set) var saveMessage: String?
     private(set) var installedCache: [String: Bool] = [:]
 
-    /// 설정 창 사이드바 항목(P7s, 설계 8.2 v0.25). 화면 전환은 이 상태로(새 창·시트 아님).
-    /// 사이드바 이동은 draft를 건드리지 않고 Q4(저장 안 한 변경 확인)도 묻지 않는다.
-    enum SettingsScreen: Sendable, Equatable {
-        case keyLayout   // 키 배치(기본, 8.2)
-        case device      // 장치(8.4)
-        case appPlugins  // 앱 플러그인(8.5; L4 전 빈 화면)
-        case general     // 일반(8.6)
-    }
-
-    /// 키 상세(키 하나·여러 키 공통)의 탭. 마지막으로 연 탭은 다른 키를 선택해도 유지한다(8.2).
-    enum KeyDetailTab: Sendable, Equatable {
-        case action  // 동작(기본)
-        case led     // LED
-    }
-
-    /// 지금 선택된 사이드바 항목(요청 상태). 실제 보이는 화면은 `effectiveScreen`.
-    private(set) var screen: SettingsScreen = .keyLayout
-    /// 지금 보이는 사이드바 항목. 선택된 장치가 없으면 장치 화면부터(D11 첫 실행, 8.4).
-    var effectiveScreen: SettingsScreen { coordinator.activeDevice == nil ? .device : screen }
-    /// 마지막으로 연 키 상세 탭(기본 동작).
-    private(set) var selectedTab: KeyDetailTab = .action
-
-    func selectScreen(_ screen: SettingsScreen) { self.screen = screen }
-    func selectTab(_ tab: KeyDetailTab) { selectedTab = tab }
+    /// 장치 선택 화면을 직접 연 상태("장치 관리…", 상단 장치 표시). 선택된 장치가 없으면 이 값과 관계없이 장치 선택 화면이다(D11 첫 실행, 7장).
+    private(set) var deviceChooserRequested = false
 
     /// 종료 요청(applicationShouldTerminate)에서 draft를 물어보기 위한 접근점
     static weak var current: SettingsModel?
@@ -144,10 +118,10 @@ final class SettingsModel {
     var previewAvailability: LEDPreviewPolicy.Availability { coordinator.previewAvailability }
     var previewKeyId: Int? { coordinator.previewKeyId }
 
-    /// 키 하나 편집의 미리보기: 편집 중인 색·효과(저장 전)를 그 키에 켠다.
+    /// 키 하나 편집의 미리보기: 편집 중인 색(저장 전)을 그 키에 켠다.
     func previewSingle() {
         guard let e = edit, let color = e.colorValue else { return }
-        coordinator.startLEDPreview(keyId: e.keyId, color: color, effect: e.effect.effect)
+        coordinator.startLEDPreview(keyId: e.keyId, color: color)
     }
 
     /// 일괄 패널의 미리보기. ledPreview는 한 번에 한 키(6.2)라서 선택한 키 중 가장 작은 번호 하나에 켠다.
@@ -162,7 +136,7 @@ final class SettingsModel {
 
     func previewBulk() {
         guard let key = bulkPreviewKey, let color = bulkPreviewColor else { return }
-        coordinator.startLEDPreview(keyId: key, color: color, effect: bulkEffect.effect)
+        coordinator.startLEDPreview(keyId: key, color: color)
     }
 
     /// 저장하지 않은 변경이 있을 때 저장 / 저장 안 함 / 취소를 시트로 묻는다(Q4). leave(true) = 떠나도 됨(저장했거나 버림), false = 머문다.
@@ -198,22 +172,26 @@ final class SettingsModel {
 
     // MARK: 장치 선택 화면 (D11, 8.4)
 
-    /// 선택된 장치가 있어야 키 배치 화면으로 돌아갈 수 있다.
+    var showsDeviceChooser: Bool { deviceChooserRequested || coordinator.activeDevice == nil }
+    /// 선택된 장치가 있어야 키 편집 화면으로 돌아갈 수 있다.
     var canCloseDeviceChooser: Bool { coordinator.activeDevice != nil }
 
-    /// 사이드바 "장치" 또는 키 배치 화면의 장치 표시로 연다(8.4).
-    func openDeviceChooser() { screen = .device }
-    func closeDeviceChooser() { screen = .keyLayout }
+    func openDeviceChooser() { deviceChooserRequested = true }
+    func closeDeviceChooser() { deviceChooserRequested = false }
 
     // MARK: 일반 화면 (8.6)
 
-    func openGeneral() { screen = .general }
-    func closeGeneral() { screen = .keyLayout }
+    /// 일반 화면 요청. 장치 선택 화면이 우선한다(선택된 장치가 없으면 그쪽을 먼저 본다).
+    var generalRequested = false
+    var showsGeneral: Bool { generalRequested && !showsDeviceChooser }
+    func openGeneral() { generalRequested = true }
+    func closeGeneral() { generalRequested = false }
 
-    /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 배치 화면으로 돌아간다.
+    /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 편집 화면으로 돌아간다.
     /// (전환 전에 저장·버리기는 Q4대로 이미 물었으므로 이전 편집본은 남아 있지 않다.)
     func deviceSwitched() {
-        screen = .keyLayout
+        deviceChooserRequested = false
+        generalRequested = false
         edit = nil
         clearBulkInput()
         draft = SettingsDraft(config: coordinator.config)
@@ -221,7 +199,6 @@ final class SettingsModel {
         refreshInstalled()
         saveMessage = nil
         selectedKeys = [0]
-        resetBulkEffect()
         reloadEdit()
         Logger.ui.info("설정 창: 장치 전환 뒤 편집본을 새 장치로 다시 만듦")
     }
@@ -260,9 +237,9 @@ final class SettingsModel {
         trialStatus = nil
         draft = nil
         edit = nil
-        screen = .keyLayout
+        deviceChooserRequested = false
+        generalRequested = false
         clearBulkInput()
-        resetBulkEffect()
         foundTask?.cancel()
         foundKey = nil
         Logger.ui.info("설정 창 닫힘(키 찾기 끔)")
@@ -282,7 +259,6 @@ final class SettingsModel {
         guard !valid.isEmpty, !(valid == selectedKeys && valid.count > 1 && edit == nil) else { return }
         selectedKeys = valid
         clearBulkInput()
-        resetBulkEffect()
         reloadEdit()
     }
 
@@ -365,18 +341,8 @@ final class SettingsModel {
         pendingBulk = nil
     }
 
-    /// 일괄 효과 편집 상태를 선택 키 요약값으로 다시 채운다(같은 값 = 그 값, 여러 값·없음 = 기본값).
-    private func resetBulkEffect() {
-        switch draft?.work.bulkEffect(forKeys: selectedList) {
-        case .same(let effect): bulkEffect = LEDEffectEdit(effect: effect)
-        default: bulkEffect = LEDEffectEdit()
-        }
-        bulkEffectBaseline = bulkEffect
-    }
-
     var bulkAppValue: BulkValue<AppRef> { draft?.work.bulkApp(forKeys: selectedList) ?? .unset }
     var bulkColorValue: BulkValue<String> { draft?.work.bulkColor(forKeys: selectedList) ?? .unset }
-    var bulkEffectValue: BulkValue<LEDEffect> { draft?.work.bulkEffect(forKeys: selectedList) ?? .unset }
 
     /// 입력한 색(HEX가 틀리면 nil)
     var bulkColor: RGB? { bulkColorText.flatMap { HexColor.parse($0) } }
@@ -384,21 +350,11 @@ final class SettingsModel {
     /// 색 입력이 있는데 HEX가 틀림
     var bulkColorInvalid: Bool { bulkColorText != nil && bulkColor == nil }
 
-    /// 효과가 초기값과 달라져서 적용 대상이 되는가(같으면 바꾸지 않음)
-    var bulkEffectChanged: Bool { bulkEffect != bulkEffectBaseline }
-
-    /// 효과가 적용 대상인데 입력이 잘못됐으면 적용을 막는다
-    var bulkEffectProblem: String? { bulkEffectChanged ? bulkEffect.problem : nil }
-
-    var bulkInput: BulkInput {
-        BulkInput(app: bulkApp, color: bulkColor, effect: bulkEffectChanged ? bulkEffect.effect : nil)
-    }
+    var bulkInput: BulkInput { BulkInput(app: bulkApp, color: bulkColor) }
 
     var bulkPlan: BulkPlan? { draft?.work.bulkPlan(keys: selectedList, input: bulkInput) }
 
-    var canApplyBulk: Bool {
-        isMultiSelect && !bulkInput.isEmpty && !bulkColorInvalid && bulkEffectProblem == nil && pendingBulk == nil
-    }
+    var canApplyBulk: Bool { isMultiSelect && !bulkInput.isEmpty && !bulkColorInvalid && pendingBulk == nil }
 
     /// "선택한 키에 적용". 동작이 지워질 키가 있으면 확인(Q2)을 먼저 묻는다. 확인 전에는 draft가 바뀌지 않는다.
     func applyBulk() {
@@ -423,7 +379,6 @@ final class SettingsModel {
         draft?.applyBulk(keys: selectedList, input: input, clearActions: clearActions)
         refreshInstalled()
         clearBulkInput()
-        resetBulkEffect()
         Logger.ui.info("일괄 지정 적용(draft): 키 \(self.selectedKeys.count)개")
     }
 
@@ -456,7 +411,6 @@ final class SettingsModel {
         draft?.revert()
         saveMessage = nil
         clearBulkInput()
-        resetBulkEffect()
         reloadEdit()
     }
 

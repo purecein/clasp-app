@@ -23,7 +23,7 @@ struct DeviceChooserView: View {
             Divider()
             bottomBar
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 960, minHeight: SettingsView.minBodyHeight + 90)
         .onAppear { model.prepare() }
     }
 

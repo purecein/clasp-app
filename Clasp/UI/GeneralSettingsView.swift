@@ -60,7 +60,7 @@ struct GeneralSettingsView: View {
                               set: { coordinator.setKeepPauseOnRelaunch($0) }))
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 960, minHeight: SettingsView.minBodyHeight + 90, alignment: .topLeading)
         .onAppear { login.refresh() }  // 화면을 열 때 실제 등록 상태를 읽는다
     }
 

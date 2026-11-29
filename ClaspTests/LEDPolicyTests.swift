@@ -23,18 +23,8 @@ struct LEDPolicyTests {
     @Test func runningAppLightsItsKeysWithBindingColor() {
         let t = LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 24)
         #expect(t.count == 24)
-        #expect(t[0] == LEDState(color: red))
-        #expect(t[1] == LEDState(color: blue))
-    }
-
-    /// 바인딩에 효과(D14)가 있으면 목표도 (색, 효과)다(P7g).
-    @Test func runningAppUsesBindingEffect() {
-        let b = [LEDBinding(keyID: 0, bundleId: "a", color: red,
-                            effect: .blink(speed: .fast, onMs: nil, offMs: nil), hasAction: true)]
-        let t = LEDPolicy.target(bindings: b, running: ["a"], keyCount: 4)
-        #expect(t[0] == LEDState(color: red,
-                                 effect: DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: 25, offTime: 25)))
-        #expect(t[1] == .off)
+        #expect(t[0] == red)
+        #expect(t[1] == blue)
     }
 
     @Test func notRunningIsOff() {
@@ -45,7 +35,7 @@ struct LEDPolicyTests {
     @Test func noActionIsOffEvenIfRunning() {
         let t = LEDPolicy.target(bindings: bindings, running: ["a", "b"], keyCount: 24)
         #expect(t[2] == .off)
-        #expect(t[3] == LEDState(color: blue))
+        #expect(t[3] == blue)
     }
 
     @Test func unboundKeysAreOff() {
@@ -61,7 +51,7 @@ struct LEDPolicyTests {
 
     @Test func changedKeysOnlyDifferent() {
         let target = LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 4)
-        var current: [Int: LEDState] = target
+        var current: [Int: LEDState] = target.mapValues { LEDState(color: $0, effect: .steady) }
         current[1] = .off
         #expect(LEDPolicy.changedKeys(target: target, current: current) == [1])
     }
@@ -70,7 +60,7 @@ struct LEDPolicyTests {
     @Test func changedKeysComparesEffectNotJustColor() {
         let key = 0
         let color = red
-        let target: [Int: LEDState] = [key: LEDState(color: color)]
+        let target: [Int: RGB] = [key: color]
         // 색+steady가 같으면 바뀐 것 아님. steady 목표는 `.steady`.
         #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color, effect: .steady)]) == [])
         #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color)]) == [])

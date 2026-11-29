@@ -73,12 +73,10 @@ nonisolated struct KeyBinding: Sendable, Equatable {
     var action: ActionSpec?
     /// 필수(D5)
     var ledColor: RGB
-    /// LED 효과(D14, 6.1). 필드 없으면 켜짐 유지(steady)로 읽는다.
-    var ledEffect: LEDEffect = .steady
     var extra: [String: JSONValue] = [:]
 
     var ledBinding: LEDBinding {
-        LEDBinding(keyID: keyId, bundleId: app.bundleId, color: ledColor, effect: ledEffect, hasAction: action != nil)
+        LEDBinding(keyID: keyId, bundleId: app.bundleId, color: ledColor, hasAction: action != nil)
     }
 }
 
@@ -235,7 +233,7 @@ nonisolated extension DeviceConfig {
         }
         if case .array(let entries)? = take(&obj, "bindings") {
             for (index, entry) in entries.enumerated() {
-                switch KeyBinding.parse(entry, issues: &issues, label: "\(label).bindings[\(index)]") {
+                switch KeyBinding.parse(entry) {
                 case .success(let b):
                     if device.bindings.contains(where: { $0.keyId == b.keyId }) {
                         let reason = "keyId \(b.keyId)의 바인딩이 중복됨(키 1개 = 앱 1개 + 동작 1개)"
@@ -278,8 +276,7 @@ nonisolated extension DeviceConfig {
 }
 
 nonisolated extension KeyBinding {
-    /// `issues`에 항목 단위 알림(ledEffect 알 수 없음 등)을 남긴다. `label`은 알림 앞의 위치(예: `devices[0].bindings[1]`).
-    static func parse(_ value: JSONValue, issues: inout [String], label: String) -> Result<KeyBinding, ConfigEntryError> {
+    static func parse(_ value: JSONValue) -> Result<KeyBinding, ConfigEntryError> {
         guard case .object(var obj) = value else { return .failure(.init("객체가 아님")) }
         guard let keyId = take(&obj, "keyId")?.intValue, (0..<24).contains(keyId) else { return .failure(.init("keyId가 없거나 0~23 밖")) }
         guard case .object(let a)? = take(&obj, "app"), let bundleId = a["bundleId"]?.stringValue, !bundleId.isEmpty else {
@@ -299,18 +296,7 @@ nonisolated extension KeyBinding {
             case .failure(let e): return .failure(.init(e.message))
             }
         }
-        // ledEffect(D14, 6.1): 없거나 null이면 켜짐 유지. 알 수 없거나 형식이 어긋나면 steady로 읽고 알림만 남긴다(항목 제외 안 함).
-        var effect: LEDEffect = .steady
-        switch take(&obj, "ledEffect") {
-        case nil, .some(.null):
-            break
-        case .some(let v):
-            switch LEDEffect.parse(v) {
-            case .success(let e): effect = e
-            case .failure(let why): issues.append("\(label): ledEffect \(why.reason) — steady로 읽음")
-            }
-        }
-        return .success(KeyBinding(keyId: keyId, app: AppRef(bundleId: bundleId, name: appName), action: action, ledColor: color, ledEffect: effect, extra: obj))
+        return .success(KeyBinding(keyId: keyId, app: AppRef(bundleId: bundleId, name: appName), action: action, ledColor: color, extra: obj))
     }
 
     var json: JSONValue {
@@ -319,118 +305,7 @@ nonisolated extension KeyBinding {
         obj["app"] = .object(["bundleId": .string(app.bundleId), "name": .string(app.name)])
         obj["action"] = action?.json ?? .null
         obj["ledColor"] = .string(ledColor.hex)
-        obj["ledEffect"] = ledEffect.json
         return .object(obj)
-    }
-}
-
-// MARK: - ledEffect (D14, 6.1)
-
-nonisolated extension LEDEffect {
-    /// 6.1 `ledEffect` 객체 파싱. 실패 이유는 issues에 남긴다(항목은 steady로 유지).
-    /// - steady: `{ "type": "steady" }`
-    /// - blink: `{ "type": "blink", "speed": ..., "onMs": ..., "offMs": ... }` — onMs·offMs는 custom일 때만(없으면 실패)
-    /// - pressFlash: `{ "type": "pressFlash", "shape": ..., "trigger": ..., "speed": ..., "onMs": ... }` — onMs는 custom일 때만.
-    ///   fadeIn·fadeOut은 speed를 무시하지만(패치 시 [25] 미사용) 값 자체는 저장된다.
-    /// - 하위 필드 기본값(설계 "기본"): speed normal, shape blinkOnce, trigger pressLightUp.
-    static func parse(_ value: JSONValue) -> Result<LEDEffect, ConfigEntryError> {
-        do { return .success(try parseThrowing(value)) }
-        catch let error as ConfigEntryError { return .failure(error) }
-        catch { return .failure(.init("알 수 없는 오류")) }
-    }
-
-    private static func parseThrowing(_ value: JSONValue) throws -> LEDEffect {
-        guard case .object(let o) = value else { throw ConfigEntryError("객체가 아님") }
-        switch o["type"]?.stringValue {
-        case nil:
-            throw ConfigEntryError("type 없음")
-        case "steady":
-            return .steady
-        case "blink":
-            let speed = try parseSpeed(o)
-            let onMs = try parseMs(o, "onMs")
-            let offMs = try parseMs(o, "offMs")
-            if speed == .custom, onMs == nil || offMs == nil {
-                throw ConfigEntryError("custom speed에는 onMs와 offMs가 필요함")
-            }
-            // onMs·offMs는 custom일 때만 의미가 있어 그 외에는 저장하지 않는다(6.1)
-            return .blink(speed: speed, onMs: speed == .custom ? onMs : nil, offMs: speed == .custom ? offMs : nil)
-        case "pressFlash":
-            let shape = try parseShape(o)
-            let trigger = try parseTrigger(o)
-            let speed = try parseSpeed(o)
-            let onMs = try parseMs(o, "onMs")
-            if speed == .custom, onMs == nil {
-                throw ConfigEntryError("custom speed에는 onMs가 필요함")
-            }
-            return .pressFlash(shape: shape, trigger: trigger, speed: speed, onMs: speed == .custom ? onMs : nil)
-        case let type?:
-            throw ConfigEntryError("type \"\(type)\" 알 수 없음(steady/blink/pressFlash)")
-        }
-    }
-
-    private static func parseSpeed(_ o: [String: JSONValue]) throws -> LEDEffectSpeed {
-        switch o["speed"]?.stringValue {
-        case nil: return .normal  // 기본 보통
-        case "fast": return .fast
-        case "normal": return .normal
-        case "slow": return .slow
-        case "custom": return .custom
-        case let s?: throw ConfigEntryError("speed \"\(s)\" 알 수 없음(fast/normal/slow/custom)")
-        }
-    }
-
-    private static func parseShape(_ o: [String: JSONValue]) throws -> LEDEffectShape {
-        switch o["shape"]?.stringValue {
-        case nil: return .blinkOnce  // 기본 한 번 깜박
-        case "blinkOnce": return .blinkOnce
-        case "breathingOnce": return .breathingOnce
-        case "fadeIn": return .fadeIn
-        case "fadeOut": return .fadeOut
-        case let s?: throw ConfigEntryError("shape \"\(s)\" 알 수 없음(blinkOnce/breathingOnce/fadeIn/fadeOut)")
-        }
-    }
-
-    private static func parseTrigger(_ o: [String: JSONValue]) throws -> LEDEffectTrigger {
-        switch o["trigger"]?.stringValue {
-        case nil: return .pressLightUp  // 기본 바로
-        case "pressLightUp": return .pressLightUp
-        case "pressFadeIn": return .pressFadeIn
-        case let s?: throw ConfigEntryError("trigger \"\(s)\" 알 수 없음(pressLightUp/pressFadeIn)")
-        }
-    }
-
-    /// custom ms(정수). 필드 없으면 nil.
-    private static func parseMs(_ o: [String: JSONValue], _ key: String) throws -> Int? {
-        guard let v = o[key] else { return nil }
-        guard let value = v.intValue else { throw ConfigEntryError("\(key)가 정수가 아님") }
-        return value
-    }
-
-    /// 6.1 `ledEffect` 쓰기(저장용). onMs·offMs는 custom일 때만 쓴다.
-    var json: JSONValue {
-        switch self {
-        case .steady:
-            return .object(["type": .string("steady")])
-        case .blink(let speed, let onMs, let offMs):
-            var o: [String: JSONValue] = ["type": .string("blink"), "speed": .string(speed.rawValue)]
-            if speed == .custom {
-                o["onMs"] = .number(Double(onMs ?? 400))
-                o["offMs"] = .number(Double(offMs ?? 400))
-            }
-            return .object(o)
-        case .pressFlash(let shape, let trigger, let speed, let onMs):
-            var o: [String: JSONValue] = [
-                "type": .string("pressFlash"),
-                "shape": .string(shape.rawValue),
-                "trigger": .string(trigger.rawValue),
-                "speed": .string(speed.rawValue),
-            ]
-            if speed == .custom {
-                o["onMs"] = .number(Double(onMs ?? 400))
-            }
-            return .object(o)
-        }
     }
 }
 
