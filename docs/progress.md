@@ -2071,3 +2071,6 @@ bfe201c
 - L2-1 결과(Codex): PARTIAL. 계산(가로 5:4, 세로·정사각형 4:5, 가운데, 최대 크기)·Develop 전환·크롭 도구 열기·예외 분기·L3 양식은 됨. 크롭 경계 쓰기가 SDK 문서에 없어 보류(문서: setValue 허용 param에 Crop 경계 없음, CropLeft 등은 getDevelopSettings 읽기 필드)
 - 사용자 결정(2026-11-29): 문서 밖 쓰기 두 방식을 예외로 허용하고 둘 다 구현해 개발용 메뉴 항목 둘로 Lightroom에서 비교한 뒤 하나를 남긴다. A = LrDevelopController.setValue("CropLeft"/"CropTop"/"CropRight"/"CropBottom"), B = photo:applyDevelopSettings{CropLeft…}. 예외 사용은 보고서에 기록
 - AC1 보충: 비교 기간에는 "크롭 4:5"(기본 = A) 외에 시험 항목 "크롭 4:5 [A setValue]", "크롭 4:5 [B applyDevelopSettings]"를 둔다. 비교 후 하나만 남기는 정리는 L2 사용자 확인 뒤 따로 한다
+- L2-2 결과(Codex, 0.2.1): 메뉴 "크롭 4:5"(=A), "크롭 4:5 [A setValue]", "크롭 4:5 [B applyDevelopSettings]". 예외 쓰기는 CropFourByFiveTask.lua 두 곳뿐(A setValue Crop 경계, B applyDevelopSettings)
+- 예외 상황 처리(AC3): 선택 없음·동영상·원본 크기 이상 → 건너뜀(로그만). 기울기(CropAngle ≠ 0, 또는 읽기 실패) → 건너뜀(로그만). Develop 모듈이 아니면 Develop으로 전환을 요청하고 대상이 그대로인지 확인한 뒤 진행. 여러 장 선택이면 활성 사진 한 장만. 쓰기 전후 경계를 getDevelopSettings로 읽어 로그
+- Claude 독립 실행: Codex QA 스크립트(LuaJIT 구문 검사 + 순수 계산 + 모의 SDK) 46 PASS / 0 FAIL
