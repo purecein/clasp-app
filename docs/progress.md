@@ -2074,3 +2074,5 @@ bfe201c
 - L2-2 결과(Codex, 0.2.1): 메뉴 "크롭 4:5"(=A), "크롭 4:5 [A setValue]", "크롭 4:5 [B applyDevelopSettings]". 예외 쓰기는 CropFourByFiveTask.lua 두 곳뿐(A setValue Crop 경계, B applyDevelopSettings)
 - 예외 상황 처리(AC3): 선택 없음·동영상·원본 크기 이상 → 건너뜀(로그만). 기울기(CropAngle ≠ 0, 또는 읽기 실패) → 건너뜀(로그만). Develop 모듈이 아니면 Develop으로 전환을 요청하고 대상이 그대로인지 확인한 뒤 진행. 여러 장 선택이면 활성 사진 한 장만. 쓰기 전후 경계를 getDevelopSettings로 읽어 로그
 - Claude 독립 실행: Codex QA 스크립트(LuaJIT 구문 검사 + 순수 계산 + 모의 SDK) 46 PASS / 0 FAIL
+- L2 사용자 확인 중 결함(2026-11-29): Clasp 키(메뉴 동작 `라이브러리 › 플러그인 추가 기능 › 크롭 4:5`) 실행 실패. action 로그 "결과=실패 - 메뉴 항목 없음 (3번째 단계)". 원인: Lightroom이 플러그인 머리글(`ClaspLR`) 아래 항목 제목 앞뒤에 공백을 붙임 → 앱 메뉴에서 고르기에서도 "제목 앞뒤 공백"으로 회색(P7e 규칙), 정확 일치 실패. 메뉴에서 직접 실행하면 플러그인은 동작(현상 전환 + 크롭 실행). 앱 메뉴 읽기가 라이브러리를 못 본 것은 Lightroom이 뒤에 있을 때 읽어서(앞에 있었음=false, F15)
+- 플러그인 쪽에서는 Lightroom의 들여쓰기를 바꿀 수 없음(SDK에 해당 설정 없음) → 앱의 메뉴 제목 비교 규칙(설계 5.3, P7e ①) 결정 필요. 사용자 결정 대기
