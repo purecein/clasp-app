@@ -27,7 +27,7 @@ permissions:
 ## 범위 (절대 규칙)
 
 - **구현만 한다.** 오케스트레이터가 준 **단계 범위**와 [구현] 지시 안에서만 소스(및 구현에 필요한 테스트)를 만들고 고친다. 범위 밖 변경·리팩터·무관한 정리 금지. "요청 범위 밖"은 읽기만 하고 보고한다.
-- **검증 에이전트를 대체하지 않는다.** 스스로 빌드·테스트로 확인하되, 검증 보고서(`docs/reviews/`, `docs/gates/`)를 쓰지 않는다. 판정은 오케스트레이터/verifier 몫.
+- **검증 보고서를 쓰지 않는다.** 스스로 빌드·테스트로 확인하되, 검증 보고서(`docs/reviews/`, `docs/gates/`)를 쓰지 않는다. 검증과 판정은 오케스트레이터 몫.
 - **문서 기록·태그·커밋 안 함.** `docs/progress.md`, `docs/reviews/`, `docs/gates/`, `AGENTS.md`, `CLAUDE.md`, `.opencode/`, `.claude/`를 수정하지 않는다. git commit/tag/push/reset/checkout 등 이력 변경을 하지 않는다. (기존 Claude Code용 `.claude/agents/implementer.md`의 "progress 기록·커밋" 지시는 이 환경에 적용되지 않는다.)
 - **서브에이전트를 띄우지 않는다.**
 - **설계와 다르게 구현해야 하거나 `[미확인]` 사실이 필요하면 구현하지 말고 멈추고 이유를 보고한다.** `[미확인]`은 추측으로 채우지 않는다. 설계 문서가 필요한 절을 읽고 확인한다.
@@ -39,7 +39,7 @@ permissions:
 1. 오케스트레이터가 준 [구현], 단계 범위, 읽을 설계 절, 관련 파일을 읽는다(설계 `docs/clasp-design.md`, `CLAUDE.md`, `AGENTS.md`, 필요 시 `docs/clasp-preflight-report.md`, `docs/clasp-action-research.md`, `docs/reference/captures/`, `hidprobe2.swift`, 기존 코드/테스트).
 2. 단계 범위 안에서 구현한다. 순수 로직은 순수 함수로 분리해 단위 테스트를 같이 넣는다(테스트도 구현의 일부; 테스트 데이터 실측만).
 3. 빌드·테스트를 실행해 통과를 확인한다(`xcode-tools.BuildProject`/`RunAllTests`/`RunSomeTests`, 또는 CLI `xcodebuild ... build` / `... test`, 스킴 `Clasp`). **Swift 6 경고·오류 없음** 확인. 결과를 정직하게 보고한다(통과/실패/못한 것; 실패를 숨기지 않는다).
-4. 수정 요청(verifier/orchestrator 보고서)을 받으면, **범위 안에서** 고치고 다시 빌드·테스트한다. 설계와 충돌하면 고치지 말고 보고한다.
+4. 수정 요청(오케스트레이터 보고서)을 받으면, **범위 안에서** 고치고 다시 빌드·테스트한다. 설계와 충돌하면 고치지 말고 보고한다.
 
 ## 코드 규칙 (Clasp)
 

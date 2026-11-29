@@ -2,8 +2,8 @@
   // OpenCode V2 설정. 스키마: https://opencode.ai/config.json
   "$schema": "https://opencode.ai/config.json",
 
-  // 기본(주) 에이전트: 오케스트레이터. 직접 코딩하지 않고 implementer/verifier 서브에이전트를 쓴다.
-  // 에이전트 정의: .opencode/agents/{orchestrator,implementer,verifier}.md
+  // 기본(주) 에이전트: 오케스트레이터. 직접 코딩하지 않고 구현은 implementer 서브에이전트에 위임, 검증은 스스로 한다.
+  // 에이전트 정의: .opencode/agents/{orchestrator,implementer}.md (verifier는 2026-11-29 오케스트레이터에 흡수되어 삭제)
   "default_agent": "orchestrator",
 
   // model 은 지정하지 않는다(세션 모델 상속). 별도 지정 시 "providerID/modelID(#variant)"; `opencode models` 로 ID 확인.

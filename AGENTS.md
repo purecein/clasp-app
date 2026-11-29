@@ -36,27 +36,26 @@ macOS 메뉴바 앱 **Clasp**. SayoDevice 6x4F(24키 USB 키패드)의 키를 �
 
 ## 작업 방식 (단계 진행) — 오케스트레이터 모델
 
-**오케스트레이터(메인 세션)는 직접 코딩하지 않는다.** 소스 파일 생성·편집·패치 금지. 구현은 **구현 에이전트(implementer)**, 검증은 **검증 에이전트(verifier)** 에 맡기고, 오케스트레이터는 진행·문서 기록·최종 판단만 한다.
+**오케스트레이터(메인 세션)는 직접 코딩하지 않는다.** 소스 파일 생성·편집·패치 금지. 구현은 **구현 에이전트(implementer)** 에 맡기고, 오케스트레이터는 **오케스트레이션 + 검증**을 스스로 한다(빌드·테스트 실행, 변경분·설계 대조, 공통 점검) — 진행·문서 기록·최종 판단도 한다. (2026-11-29 사용자 지시로 3에이전트 → 2에이전트로 개편. 검증 에이전트 역할은 오케스트레이터에 흡수.)
 
 ### 역할
 
 | 역할 | 에이전트 | 하는 일 | 하지 않는 일 |
 |---|---|---|---|
-| **오케스트레이터** | 메인 세션(기본 에이전트 `orchestrator`) | 단계 프롬프트 수신, [구현]을 implementer에 전달(+읽을 설계 절), verifier 호출, 보고 검토, **최종 판단**, `docs/progress.md`·`docs/reviews/`·`docs/gates/` 기록, 태그, 사용자 확인 안내, 설계·[미확인] 질의 | **직접 코딩/소스 수정**, 구현+검증 모두 스스로 하기, 범위 확장 |
-| **구현 에이전트** | `.opencode/agents/implementer.md` (`implementer`, subagent) | 단계 범위 안에서 구현(소스·테스트), 빌드·테스트로 스스로 확인, 결과 요약 반환 | 설계와 다른 구현, [미확인] 추측, 검증 보고·문서 기록·태그, 커밋, 소스 수정 요청 범위 밖 변경, verifier/orchestrator 대체 |
-| **검증 에이전트** | `.opencode/agents/verifier.md` (`verifier`, subagent) | 빌드·테스트 실행, 변경분(diff) 검토, 설계·요구 대조, [검증] + 공통 점검, 문제를 심각도로 **보고만** | **소스 수정, 파일 수정(어떤 파일도)**, 직접 고치기, 최종 판단, 커밋·태그 |
+| **오케스트레이터** | 메인 세션(기본 에이전트 `orchestrator`) | 단계 프롬프트 수신, [구현]을 implementer에 전달(+읽을 설계 절), **검증 자체 실행**(빌드·테스트, 시작 커밋..HEAD diff, 설계·요구 대조, 공통 점검), 보고 검토, **최종 판단**, `docs/progress.md`·`docs/reviews/`·`docs/gates/` 기록, 태그, 사용자 확인 안내, 설계·[미확인] 질의 | **직접 코딩/소스 수정**(검증도 읽기·실행만), 범위 확장 |
+| **구현 에이전트** | `.opencode/agents/implementer.md` (`implementer`, subagent) | 단계 범위 안에서 구현(소스·테스트), 빌드·테스트로 스스로 확인, 결과 요약 반환 | 설계와 다른 구현, [미확인] 추측, 검증 보고·문서 기록·태그, 커밋, 소스 수정 요청 범위 밖 변경, orchestrator 대체 |
 
 ### 피드백 루프
-1. verifier가 문제(차단·주요·경미, 파일:줄, 근거 설계 절, 내용, 고치는 방향)를 보고한다.
+1. 오케스트레이터가 검증(빌드·테스트, diff, 설계 대조, 공통 점검)을 해서 문제(차단·주요·경미, 파일:줄, 근거 설계 절, 내용, 고치는 방향)를 `docs/reviews/`에 기록한다.
 2. **문제는 다시 구현 에이전트(implementer)가 수정**한다(오케스트레이터가 직접 고치지 않는다).
-3. **검증 에이전트(verifier)가 다시 검증**한다.
+3. **오케스트레이터가 다시 검증**한다.
 4. **오케스트레이터가 최종 판단**한다(통과/수정 필요, 태그, 사용자 확인).
 5. 같은 단계에서 수정→재검증을 **3회를 넘기면 멈추고 사용자에게 보고**한다.
 
 ### 서브에이전트 호출 (OpenCode V2)
-- `subagent` 도구로 `implementer`, `verifier`를 실행한다. 다른 에이전트는 호출하지 않는다(자식 `subagent` 권한 거부).
-- 서브에이전트는 **fresh context**로 시작한다. prompt에 다음을 **모두** 포함한다: 단계 범위, [구현]/[검증] 원문, 읽어야 할 설계 문서 절(예: 설계 4장 D1, 6.6), 관련 파일 경로, 시작 커밋..HEAD 범위(검증), 공통 점검, 출력 형식, 금지 사항(특히 verifier "수정 안 함").
-- 한 메시지에 독립적인 호출은 병렬로 보낸다. 단, implementer와 verifier는 의존(구현 완료 → 검증)이므로 순차 실행한다.
+- `subagent` 도구로 `implementer`만 실행한다. 다른 에이전트는 호출하지 않는다(자식 `subagent` 권한 거부).
+- 서브에이전트는 **fresh context**로 시작한다. prompt에 다음을 **모두** 포함한다: 단계 범위, [구현] 원문, 읽어야 할 설계 문서 절(예: 설계 4장 D1, 6.6), 관련 파일 경로, 출력 형식, 금지 사항(설계와 다르면 멈추고 보고, [미확인] 추측 금지, docs·커밋·태그 금지).
+- 한 메시지에 독립적인 호출은 병렬로 보낸다.
 - `model`은 지정하지 않는다(상속). 별도 모델을 쓰려면 `model: providerID/modelID(#variant)` 형식이며 ID는 `opencode models`로 확인한다. 어떤 모델인지 추측·밝히지 않는다.
 - 모든 동작·도구 호출·결과는 보이게 둔다(숨기지 않는다). 자식 세션 ID(`sessionID`)는 후속 질의에 쓸 수 있다.
 
@@ -64,14 +63,14 @@ macOS 메뉴바 앱 **Clasp**. SayoDevice 6x4F(24키 USB 키패드)의 키를 �
 1. **시작 커밋**: 현재 HEAD 커밋을 `docs/progress.md` 해당 단계 "시작 커밋"에 적는다(오케스트레이터).
 2. **구현**: [구현]을 `implementer`에 넘긴다. 읽을 설계 문서 절도 함께 넘긴다. 구현 에이전트는 구현만 하고 돌아온다.
 3. **변경 확인**: 결과를 받으면 시작 커밋..HEAD 변경분을 본다(오케스트레이터). 구현 중 "설계와 다르게 해야 함"/[미확인] 보고가 있으면 **혼자 정하지 않고 사용자에게 묻는다**.
-4. **검증**: `verifier`에 빌드·테스트 + 단계 프롬프트 [검증] + 아래 **공통 점검**을 요청한다. verifier는 보고만 반환하고 아무것도 수정하지 않는다.
+4. **검증(오케스트레이터 자체 실행)**: 빌드·테스트를 실행하고, 시작 커밋..HEAD 변경분을 검토하고, 단계 프롬프트 [검증] 항목 + 아래 **공통 점검**을 수행한다. 소스·문서는 수정하지 않는다(읽기와 실행만).
 5. **판정 기록**: `docs/reviews/<단계>-review-<번호>.md`에 판정(통과/수정 필요)과 문제(심각도 차단·주요·경미, 파일:줄, 근거 설계 절, 내용, 고치는 방향)를 적는다(오케스트레이터). **차단·주요가 있으면 수정 필요**.
-6. **수정 필요**: 보고서를 `implementer`에 넘겨 고치게 하고, 4부터 다시(`verifier` 재검증). **3회를 넘기면 멈추고 사용자에게 보고**.
+6. **수정 필요**: 보고서를 `implementer`에 넘겨 고치게 하고, 4부터 다시(오케스트레이터 재검증). **3회를 넘기면 멈추고 사용자에게 보고**.
 7. **통과**: 오케스트레이터 **최종 판단** → `docs/progress.md` 검증 결과 기록 → 태그 `<단계>-pass` → [사용자 확인] 안내 → **정지**. 다음 단계로 넘어가지 않는다.
 8. **관문 단계**: `docs/gates/<단계>-result.md` 양식을 만들고 정지한다.
 9. **사용자 확인 결과에서 문제**: `implementer`가 고치게 하고 4부터 반복한다.
 
-`docs/progress.md`, `docs/reviews/`, `docs/gates/`는 **오케스트레이터가** 쓴다. implementer는 소스만, verifier는 아무 파일도 수정하지 않는다.
+`docs/progress.md`, `docs/reviews/`, `docs/gates/`는 **오케스트레이터가** 쓴다. implementer는 소스만 수정하고, 오케스트레이터는 소스를 수정하지 않는다(검증은 읽기와 실행만).
 
 ### 설계 변경·미확인
 - 설계 문서와 다르게 구현해야 하거나 `[미확인]` 사실이 필요하면 **멈추고 보고**한다. 오케스트레이터는 혼자 정하지 않고 **사용자에게 묻는다**. `[미확인]`은 추측으로 채우지 않는다.
@@ -111,11 +110,11 @@ macOS 메뉴바 앱 **Clasp**. SayoDevice 6x4F(24키 USB 키패드)의 키를 �
 ## OpenCode 작업 방법 메모 (이 준비 단계에서 만든 구성)
 
 - **AGENTS.md**: 이 파일. `CLAUDE.md`는 남겨 두지만 OpenCode에서는 `AGENTS.md`가 이긴다. 별도 `instructions` 설정은 쓰지 않는다(중복 로드 방지).
-- **에이전트**: `.opencode/agents/orchestrator.md`(primary, `default_agent`), `.opencode/agents/implementer.md`, `.opencode/agents/verifier.md`. 기존 `.claude/agents/implementer.md`는 **Claude Code용**이라 건드리지 않는다(OpenCode는 `.opencode/agents/`를 읽는다; `.claude/skills`는 별도로 읽힐 수 있다).
-- **권한**: `.opencode/opencode.jsonc`. orchestrator는 소스 `edit` 거부 + `docs/**`만 허용 + `subagent`는 `implementer`/`verifier`만. implementer/verifier는 `subagent` 거부. verifier는 `edit` 전면 거부(+소스 무수정 지시). 세부 패턴은 OpenCode V2 `permissions`(action/resource/effect, 순서, 마지막 일치 우선)로 조정한다. V1 `permission`/`tools`는 쓰지 않는다.
+- **에이전트**: `.opencode/agents/orchestrator.md`(primary, `default_agent`, 오케스트레이션+검증), `.opencode/agents/implementer.md`(구현). 2026-11-29 사용자 지시로 `verifier.md`는 삭제(역할은 오케스트레이터에 흡수). 기존 `.claude/agents/implementer.md`는 **Claude Code용**이라 건드리지 않는다(OpenCode는 `.opencode/agents/`를 읽는다; `.claude/skills`는 별도로 읽힐 수 있다).
+- **권한**: `.opencode/opencode.jsonc`는 `default_agent: orchestrator` 지정만 한다(permissions 블록 없음). 편집·서브에이전트 권한 통제는 각 agent md frontmatter `permissions`에서 한다: orchestrator는 소스 `edit` 거부 + `docs/**`만 허용 + `subagent`는 `implementer`만. implementer는 `subagent` 거부 + docs·지침 파일 `edit` 거부. 세부 패턴은 OpenCode V2 `permissions`(action/resource/effect, 순서, 마지막 일치 우선)로 조정한다. V1 `permission`/`tools`는 쓰지 않는다.
 - **설정 반영**: 저장하면 자동 재로드. 강제는 `/reload`. 재시작 불필요.
-- **서브에이전트 출력 형식**: implementer는 "변경 파일 / 구현 요약 / 설계와 다른 점 / [미확인]·막힌 점 / 빌드·테스트 결과"로, verifier는 "판정(오케스트레이터 참고용) + 문제 목록(심각도·파일:줄·근거·내용·고치는 방향) + 확인한 것/못한 것"으로 돌려준다. verifier의 판정은 참고이며 **최종 판단은 오케스트레이터**.
-- **이 환경**: Xcode 안의 OpenCode. `xcode-tools` MCP 우선. 이 하니스의 `subagent` 도구는 위 에이전트 프로필과 동일한 역할 분담을 따른다(구현/검증 분리).
+- **서브에이전트 출력 형식**: implementer는 "변경 파일 / 구현 요약 / 설계와 다른 점 / [미확인]·막힌 점 / 빌드·테스트 결과"로 돌려준다. 검증 보고(판정 + 문제 목록: 심각도·파일:줄·근거·내용·고치는 방향 + 확인한 것/못한 것)는 오케스트레이터가 직접 작성한다.
+- **이 환경**: Xcode 안의 OpenCode. `xcode-tools` MCP 우선. 이 하니스의 `subagent` 도구는 위 에이전트 프로필과 동일한 역할 분담을 따른다(구현=implementer, 오케스트레이션+검증=메인 세션).
 
 ---
 
@@ -127,5 +126,5 @@ macOS 메뉴바 앱 **Clasp**. SayoDevice 6x4F(24키 USB 키패드)의 키를 �
 [검증] ...
 [사용자 확인] ...
 ```
-- 오케스트레이터는 [구현]→implementer, [검증]→verifier로 분리 전달하고, [사용자 확인]은 통과 후 사용자에게 안내하고 정지한다.
+- 오케스트레이터는 [구현]→implementer로 전달하고, [검증]은 스스로 수행(빌드·테스트·diff·설계 대조·공통 점검)한다. [사용자 확인]은 통과 후 사용자에게 안내하고 정지한다.
 - 관문 단계는 `docs/gates/<단계>-result.md`를 만들고 정지한다.
