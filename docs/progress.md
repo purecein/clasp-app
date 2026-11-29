@@ -2040,3 +2040,13 @@ bfe201c
 - AC-L5 다른 동작 종류 키의 LED 규칙(R3, 6.3, D14)은 그대로. 순수 판정은 단위 테스트, 전체 테스트 통과, Swift 경고 없음, 범위 밖 변경 없음
 ### P7h-2 사용자 확인 (2026-11-29)
 - 1~5 모두 정상(사용자). 판정: PASS (docs/reviews/P7h-review-2.md)
+
+## L1 Lightroom 플러그인 뼈대 (D7-a, D12) — Claude·Codex 방식
+- 시작 커밋: a8513c5
+### 인수 조건 (고정)
+- AC1 plugins/lightroom/ClaspLR.lrplugin/Info.lua: 이름, 식별자, 버전
+- AC2 Library › Plug-in Extras 메뉴에 "크롭 4:5" 항목. 실행 시 로그만 남김(크롭 동작 없음)
+- AC3 사용한 SDK API·Info.lua 키는 모두 docs/reference/lr-sdk/ 문서에 있음(문서 위치를 보고서에 표로). 문서에서 확인 못 한 API는 쓰지 않고 보고
+- AC4 버전 필드는 L4 PluginManager가 기계적으로 읽을 수 있는 형식이고, 형식을 progress.md L1 절에 적음
+- AC5 docs/gates/L1-result.md 양식: 수동 설치 방법(Modules 폴더 복사), 메뉴 항목 표시 여부, Plug-in Manager에서 처음부터 켜져 있는지(D12 미확인), Lightroom 메뉴 언어
+- AC6 범위 밖 변경 없음(앱 소스·설계 문서 변경 없음)
