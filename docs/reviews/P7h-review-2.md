@@ -1,6 +1,6 @@
 # P7h 인수 검증 2 — P7h-2 앱 열기 키 LED (설계 v0.27)
 
-- 판정: PENDING_MANUAL_VERIFICATION (자동 검증 통과, 장치·화면 관찰 남음)
+- 판정: PASS (사용자 확인 1~5 정상, 2026-11-29)
 - 대상: a176d04 위 작업 트리 (Codex P7h-2, 보고서 docs/reports/P7h-P7h-2.md)
 
 | 인수 조건 | 상태 | 근거 |
