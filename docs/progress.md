@@ -2056,3 +2056,4 @@ bfe201c
 - **버전 형식 (L4 PluginManager가 읽음)**: Info.lua(UTF-8)의 최상위에 한 줄 `VERSION = { major = 0, minor = 1, revision = 0 },`. 세 값은 선행 0 없는 10진 비음수 정수, 순서 고정. 읽는 법: 행 단위로 `^[ \t]*VERSION[ \t]*=[ \t]*\{[ \t]*major[ \t]*=[ \t]*(0|[1-9][0-9]*)[ \t]*,[ \t]*minor[ \t]*=[ \t]*(0|[1-9][0-9]*)[ \t]*,[ \t]*revision[ \t]*=[ \t]*(0|[1-9][0-9]*)[ \t]*\}[ \t]*,[ \t]*$`에 맞는 행이 정확히 하나여야 하고, (major, minor, revision) 순으로 비교. 없음·중복·형식 불일치는 "버전 읽을 수 없음". Lua 실행 불필요
 - SDK 근거: 매니페스트 키는 SDK Guide PDF pp.22–25·34–35, LrLogger는 API Reference modules/LrLogger.html (docs/reports/L1-L1-1.md 표). 문서에 없는 API 사용 없음
 - 검증: SDK luac 실행 불가(SIGKILL) → NOT_VERIFIED. 대체로 Lua 5.1 호환 LuaJIT 구문 검사·메뉴 스크립트 호출 시험 통과(Codex)
+- L1 사용자 확인(2026-11-29): Plug-in Manager에 정상 로드·처음부터 켜짐(D12 미확인 → 확인), 메뉴 한국어, "크롭 4:5" 보임, 실행 시 로그 한 줄·사진 변화 없음(의도대로). 판정 PASS. 미기록: Lightroom 버전, 실제 로그 파일 경로, 한국어 메뉴 경로 문자열

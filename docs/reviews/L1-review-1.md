@@ -1,6 +1,6 @@
 # L1 인수 검증 1 — Lightroom 플러그인 뼈대
 
-- 판정: PENDING_MANUAL_VERIFICATION (관문 단계: docs/gates/L1-result.md 사용자 기록 대기)
+- 판정: PASS (사용자 확인 2026-11-29, docs/gates/L1-result.md). AC2 PASS: 메뉴 표시·실행 시 로그 한 줄, 사진 변화 없음
 
 | 인수 조건 | 상태 | 근거 |
 |---|---|---|
