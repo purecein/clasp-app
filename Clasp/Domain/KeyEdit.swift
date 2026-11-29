@@ -122,6 +122,9 @@ nonisolated struct KeyEdit: Sendable, Equatable {
 
     var colorValue: RGB? { HexColor.parse(colorText) }
 
+    /// Q1: 대상 앱은 있는데 동작이 지정되지 않음(동작 탭 이름 옆 주황 점). 바인딩이 없는 빈 키는 해당 없음.
+    var actionUnspecified: Bool { app != nil && action.action == nil }
+
     /// 저장을 막는 입력 오류. 바인딩이 있을 때만 색을 검사한다.
     var blockingProblem: String? {
         if app != nil, colorValue == nil { return "LED 색은 6자리 HEX(예: 00E5FF)여야 합니다" }

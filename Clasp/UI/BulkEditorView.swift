@@ -7,7 +7,8 @@ import AppKit
 import ClaspDevice
 import SwiftUI
 
-/// 우측 여러 키 일괄 지정 패널(설계 8.2, D8). 대상 앱과 LED 색만 넣는다. 키 이름(D9)·동작은 넣지 않는다.
+/// 우측 키 상세, 여러 키 선택(설계 8.2, D8): 키 하나와 같은 두 탭. 동작 탭에는 대상 앱만, LED 탭에는 LED 색.
+/// 키 이름(D9)·동작은 넣지 않는다. "선택한 키에 적용"은 두 탭의 입력을 함께 적용하므로 탭 밖(공통)에 둔다.
 struct BulkEditorView: View {
     @Bindable var model: SettingsModel
     @State private var pickerOpen = false
@@ -18,24 +19,38 @@ struct BulkEditorView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(model.selectedKeys.count)개 키 선택됨").font(.title2.bold())
-                    Text(keyList).font(.callout).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(model.selectedKeys.count)개 키 선택됨").font(.title2.bold())
+                Text(keyList).font(.callout).foregroundStyle(.secondary)
+            }
+            .padding(16)
+            KeyDetailTabBar(model: model)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch model.selectedTab {
+                    case .action:
+                        section("대상 앱") { appButton }
+                        Text("동작은 키를 하나씩 선택해 지정합니다").font(.caption).foregroundStyle(.secondary)
+                    case .led:
+                        section("LED 색 (켜짐)") { colorSection }
+                    }
+                    notes
+                    rules
                 }
-                section("대상 앱") { appButton }
-                section("LED 색 (켜짐)") { colorSection }
-                notes
+                .padding(16)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Spacer()
                     Button("선택한 키에 적용") { model.applyBulk() }
                         .disabled(!model.canApplyBulk)
                 }
                 Text("적용 후 \"저장\"을 눌러야 반영됩니다 (Q4)").font(.caption).foregroundStyle(.secondary)
-                rules
             }
-            .padding(16)
+            .padding(.horizontal, 16).padding(.vertical, 10)
         }
     }
 
@@ -174,7 +189,7 @@ struct BulkEditorView: View {
     private var rules: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("일괄 지정 규칙 (D8)").font(.caption.bold())
-            Text("• 대상 앱과 LED 색만 한 번에 넣습니다")
+            Text("• 동작 탭: 대상 앱 · LED 탭: 색")
             Text("• 동작은 키를 하나씩 선택해 지정합니다")
             Text("• 선택한 키의 값이 서로 다르면 \"여러 값\"으로 표시")
             Text("• 키 이름은 키마다 따로 입력합니다")

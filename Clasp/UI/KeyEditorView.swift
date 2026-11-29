@@ -7,7 +7,8 @@ import AppKit
 import ClaspDevice
 import SwiftUI
 
-/// 우측 키 하나 편집(설계 8.2): 키 이름 / 대상 앱 / LED 색 / 동작 / 바인딩 삭제·실행해 보기(자리).
+/// 우측 키 상세, 키 하나 선택(설계 8.2): 머리(키 번호·행열·상태·키 이름) + 탭(동작 / LED) + 공통(바인딩 삭제).
+/// 동작 탭: 대상 앱, 동작 종류와 편집 영역, 실행해 보기(②). LED 탭: LED 색(③). 탭을 바꿔도 편집본(draft)은 그대로다.
 struct KeyEditorView: View {
     @Bindable var model: SettingsModel
     @State private var pickerOpen = false
@@ -15,37 +16,62 @@ struct KeyEditorView: View {
 
     var body: some View {
         if let edit = model.edit {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
                     header(edit)
                     section("키 이름") {
                         TextField("키 라벨에 적을 이름", text: field(\.name, ""))
                             .textFieldStyle(.roundedBorder)
                     }
-                    section("대상 앱") { appButton(edit) }
-                    section("LED 색 (켜짐)") { colorSection(edit) }
-                        .disabled(edit.app == nil)
-                    section("동작 종류") {
-                        Picker("동작 종류", selection: kindBinding) {
-                            ForEach(ActionKind.allCases, id: \.self) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        ActionEditorView(model: model, edit: edit)
-                    }
-                    .disabled(edit.app == nil)
-                    HStack {
-                        Button("바인딩 삭제", role: .destructive) { model.deleteBinding() }
-                            .disabled(model.draft?.work.binding(forKeyID: edit.keyId) == nil)
-                        Spacer()
-                        Button("실행해 보기") { model.runTrial() }
-                            .disabled(!model.trialAvailability.isReady || model.trialStatus == .running)
-                            .help(model.trialAvailability.message ?? "대상 앱을 앞으로 가져와 이 동작을 한 번 실행합니다(저장하지 않은 내용으로)")
-                    }
-                    trialNote
                 }
                 .padding(16)
+                KeyDetailTabBar(model: model, showsUnspecifiedDot: edit.actionUnspecified)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        switch model.selectedTab {
+                        case .action: actionTab(edit)
+                        case .led: ledTab(edit)
+                        }
+                    }
+                    .padding(16)
+                }
+                Divider()
+                HStack {
+                    Button("바인딩 삭제", role: .destructive) { model.deleteBinding() }
+                        .disabled(model.draft?.work.binding(forKeyID: edit.keyId) == nil)
+                    Spacer()
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
             }
+        }
+    }
+
+    @ViewBuilder private func actionTab(_ edit: KeyEdit) -> some View {
+        section("대상 앱") { appButton(edit) }
+        section("동작 종류") {
+            Picker("동작 종류", selection: kindBinding) {
+                ForEach(ActionKind.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            ActionEditorView(model: model, edit: edit)
+        }
+        .disabled(edit.app == nil)
+        HStack {
+            Spacer()
+            Button("실행해 보기") { model.runTrial() }
+                .disabled(!model.trialAvailability.isReady || model.trialStatus == .running)
+                .help(model.trialAvailability.message ?? "대상 앱을 앞으로 가져와 이 동작을 한 번 실행합니다(저장하지 않은 내용으로)")
+        }
+        trialNote
+    }
+
+    @ViewBuilder private func ledTab(_ edit: KeyEdit) -> some View {
+        section("LED 색 (켜짐)") { colorSection(edit) }
+            .disabled(edit.app == nil)
+        if edit.app == nil {
+            Text("대상 앱을 고르면 LED 색을 정할 수 있습니다 (동작 탭)").font(.caption).foregroundStyle(.secondary)
         }
     }
 

@@ -13,8 +13,8 @@ extension Color {
     }
 }
 
-/// 설정 창 — 키 편집(설계 8.2, 화면 설계 3·5·8·9절).
-/// 상단(장치 표시·장치 관리…·자리만 있는 버튼) / 좌측 6×4 격자 / 우측 키 하나 편집 / 하단 저장 영역.
+/// 설정 창(설계 8.2 v0.25, 화면 설계 3~6-1절). 왼쪽 사이드바 + 오른쪽 내용 영역.
+/// 사이드바: 키 배치(기본) / 장치 / 앱 플러그인 / 일반. 키 배치 화면: 상단(제목·장치 표시) / 6×4 격자 / 우측 키 상세 / 하단 저장 영역.
 struct SettingsView: View {
     let keypad: KeypadInputModel
     let accessibility: AccessibilityPermission
@@ -31,6 +31,15 @@ struct SettingsView: View {
         return min(idealBodyHeight, max(240, screen - 260))
     }
 
+    /// 키 배치 화면 폭: 격자 600 + 구분선 1 + 키 상세 최소 380. 창 최소 폭은 이 값에서 **한 곳에서만** 계산한다
+    /// (사이드바와 내용이 항상 창 안에 들어오게. 사이드바는 고정 폭이고 내용 영역만 줄어든다).
+    static let gridWidth: CGFloat = 600
+    static let detailMinWidth: CGFloat = 380
+    static let contentMinWidth: CGFloat = gridWidth + 1 + detailMinWidth
+    static let windowMinWidth: CGFloat = SettingsSidebar.width + 1 + contentMinWidth
+    /// 상단 바·하단 바·구분선 몫. 모든 화면이 같은 높이를 갖게 해 화면을 바꿔도 창이 늘었다 줄지 않는다.
+    static var windowMinHeight: CGFloat { minBodyHeight + 90 }
+
     init(keypad: KeypadInputModel, accessibility: AccessibilityPermission) {
         self.keypad = keypad
         self.accessibility = accessibility
@@ -40,17 +49,19 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !accessibility.isTrusted { permissionBanner }
-            if model.showsDeviceChooser {
-                DeviceChooserView(model: chooser)
-            } else if model.showsGeneral {
-                GeneralSettingsView(coordinator: keypad.coordinator, settings: model)
-            } else {
-                editorBody
+        HStack(spacing: 0) {
+            SettingsSidebar(model: model, input: keypad.menuBarInput)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+            Divider()
+            VStack(spacing: 0) {
+                if !accessibility.isTrusted { permissionBanner }
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(minWidth: Self.contentMinWidth, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 960, idealWidth: 960)
+        .frame(minWidth: Self.windowMinWidth, idealWidth: Self.windowMinWidth, minHeight: Self.windowMinHeight)
         .background(SettingsWindowTracker(model: model, onShown: {
             accessibility.refresh()
             keypad.recheckPermissions(trigger: "설정 창 표시")
@@ -60,7 +71,26 @@ struct SettingsView: View {
         }
     }
 
-    /// 키 편집 화면(상단 / 격자 / 편집 / 하단)
+    @ViewBuilder private var content: some View {
+        switch model.screen {
+        case .keyLayout: editorBody
+        case .device: DeviceChooserView(model: chooser)
+        case .appPlugins: appPluginsPlaceholder
+        case .general: GeneralSettingsView(coordinator: keypad.coordinator)
+        }
+    }
+
+    /// 앱 플러그인 화면(8.5)은 L4에서 채운다. 지금은 안내만.
+    private var appPluginsPlaceholder: some View {
+        VStack(spacing: 8) {
+            Image(systemName: SettingsScreen.appPlugins.symbolName).font(.largeTitle).foregroundStyle(.secondary)
+            Text("앱 플러그인").font(.title3.bold())
+            Text("아직 제공하지 않습니다").font(.callout).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 키 배치 화면(상단 / 격자 / 키 상세 / 하단)
     private var editorBody: some View {
         VStack(spacing: 0) {
             topBar
@@ -71,7 +101,7 @@ struct SettingsView: View {
                     KeyGridView(model: model)
                         .padding(16)
                 }
-                .frame(width: 600)
+                .frame(width: Self.gridWidth)
                 Divider()
                 if model.draft == nil {
                     Text("불러오는 중…")
@@ -85,7 +115,7 @@ struct SettingsView: View {
                             KeyEditorView(model: model)
                         }
                     }
-                    .frame(minWidth: 380, maxWidth: 420)
+                    .frame(minWidth: Self.detailMinWidth, maxWidth: 420)
                 }
             }
             .frame(minHeight: Self.minBodyHeight, idealHeight: Self.idealBodyHeight)
@@ -106,28 +136,24 @@ struct SettingsView: View {
         .background(Color.orange.opacity(0.18))
     }
 
+    /// 키 배치 화면 상단: 제목 + 장치 표시(누르면 장치 화면, D11·8.4).
     private var topBar: some View {
         HStack(spacing: 12) {
             Text("키 배치").font(.title3.bold())
-            // 장치 표시를 누르면 장치 선택 화면(D11)
             Button { model.openDeviceChooser() } label: {
                 HStack(spacing: 6) {
                     Circle().fill(keypad.connectionState == .ready ? Color.green : Color.gray).frame(width: 8, height: 8)
                     Text("\(model.deviceTitle) · \(keypad.connectionState == .ready ? "연결됨" : keypad.stateText(keypad.connectionState))")
                         .font(.callout)
+                    Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.4)))
             }
             .buttonStyle(.plain)
-            .help("장치 선택 화면 열기")
-            Button("장치 관리…") { model.openDeviceChooser() }
-            // 앱 플러그인은 자리만(P7e)
-            Button("앱 플러그인…") {}.disabled(true).help("P7e에서 제공")
-            Button("일반…") { model.openGeneral() }
+            .help("장치 화면 열기")
             Spacer()
         }
-        .buttonStyle(.link)
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 

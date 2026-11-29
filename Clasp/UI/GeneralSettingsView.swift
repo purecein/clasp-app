@@ -5,11 +5,10 @@
 
 import SwiftUI
 
-/// 일반 설정 화면(설계 8.6, 화면 설계 6-1절). 설정 창 안에서 키 편집 화면을 대신한다.
+/// 일반 설정 화면(설계 8.6, 화면 설계 6-1절). 설정 창 사이드바의 "일반" 화면.
 /// 저장 버튼 없이 바꾸는 즉시 반영·저장한다(Q4는 키 편집 화면에만 적용).
 struct GeneralSettingsView: View {
     let coordinator: Coordinator
-    let settings: SettingsModel
     @State private var login = LoginItemModel()
 
     var body: some View {
@@ -20,8 +19,6 @@ struct GeneralSettingsView: View {
                     Text("바꾸는 즉시 반영됩니다").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("키 편집으로 돌아가기") { settings.closeGeneral() }
-                    .keyboardShortcut(.cancelAction)
             }
             .padding(24)
 
@@ -60,7 +57,7 @@ struct GeneralSettingsView: View {
                               set: { coordinator.setKeepPauseOnRelaunch($0) }))
             Spacer(minLength: 0)
         }
-        .frame(minWidth: 960, minHeight: SettingsView.minBodyHeight + 90, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { login.refresh() }  // 화면을 열 때 실제 등록 상태를 읽는다
     }
 

@@ -6,7 +6,7 @@
 import ClaspDevice
 import SwiftUI
 
-/// 장치 선택 화면(설계 8.4, 화면 설계 2절). 설정 창 안에서 키 편집 화면을 대신한다.
+/// 장치 선택 화면(설계 8.4, 화면 설계 2절). 설정 창 사이드바의 "장치" 화면.
 /// 좌측: 인식된 장치 목록 / 우측: 선택한 장치 정보, 드라이버, 응답 확인 / 하단: 취소, 이 장치 사용.
 struct DeviceChooserView: View {
     @Bindable var model: DeviceChooserModel
@@ -23,7 +23,7 @@ struct DeviceChooserView: View {
             Divider()
             bottomBar
         }
-        .frame(minWidth: 960, minHeight: SettingsView.minBodyHeight + 90)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { model.prepare() }
     }
 

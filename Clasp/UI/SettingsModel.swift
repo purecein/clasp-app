@@ -43,8 +43,14 @@ final class SettingsModel {
     private(set) var saveMessage: String?
     private(set) var installedCache: [String: Bool] = [:]
 
-    /// 장치 선택 화면을 직접 연 상태("장치 관리…", 상단 장치 표시). 선택된 장치가 없으면 이 값과 관계없이 장치 선택 화면이다(D11 첫 실행, 7장).
-    private(set) var deviceChooserRequested = false
+    /// 사이드바 화면·키 상세 탭 선택(P7s). 사이드바 이동은 draft를 건드리지 않고 Q4 질문도 하지 않는다.
+    private(set) var navigation = SettingsNavigation()
+    /// 지금 보이는 사이드바 항목. 선택된 장치가 없으면 장치 화면부터(D11 첫 실행, 8.4).
+    var screen: SettingsScreen { navigation.visible(hasActiveDevice: coordinator.activeDevice != nil) }
+    var selectedTab: KeyDetailTab { navigation.tab }
+
+    func selectScreen(_ screen: SettingsScreen) { navigation.select(screen) }
+    func selectTab(_ tab: KeyDetailTab) { navigation.selectTab(tab) }
 
     /// 종료 요청(applicationShouldTerminate)에서 draft를 물어보기 위한 접근점
     static weak var current: SettingsModel?
@@ -172,26 +178,16 @@ final class SettingsModel {
 
     // MARK: 장치 선택 화면 (D11, 8.4)
 
-    var showsDeviceChooser: Bool { deviceChooserRequested || coordinator.activeDevice == nil }
-    /// 선택된 장치가 있어야 키 편집 화면으로 돌아갈 수 있다.
+    /// 선택된 장치가 있어야 키 배치 화면으로 돌아갈 수 있다.
     var canCloseDeviceChooser: Bool { coordinator.activeDevice != nil }
 
-    func openDeviceChooser() { deviceChooserRequested = true }
-    func closeDeviceChooser() { deviceChooserRequested = false }
+    func openDeviceChooser() { selectScreen(.device) }
+    func closeDeviceChooser() { selectScreen(.keyLayout) }
 
-    // MARK: 일반 화면 (8.6)
-
-    /// 일반 화면 요청. 장치 선택 화면이 우선한다(선택된 장치가 없으면 그쪽을 먼저 본다).
-    var generalRequested = false
-    var showsGeneral: Bool { generalRequested && !showsDeviceChooser }
-    func openGeneral() { generalRequested = true }
-    func closeGeneral() { generalRequested = false }
-
-    /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 편집 화면으로 돌아간다.
+    /// 장치를 전환한 뒤: 새 활성 장치의 keys·bindings로 편집본을 새로 만들고 키 배치 화면으로 돌아간다.
     /// (전환 전에 저장·버리기는 Q4대로 이미 물었으므로 이전 편집본은 남아 있지 않다.)
     func deviceSwitched() {
-        deviceChooserRequested = false
-        generalRequested = false
+        selectScreen(.keyLayout)
         edit = nil
         clearBulkInput()
         draft = SettingsDraft(config: coordinator.config)
@@ -237,8 +233,7 @@ final class SettingsModel {
         trialStatus = nil
         draft = nil
         edit = nil
-        deviceChooserRequested = false
-        generalRequested = false
+        selectScreen(.keyLayout)
         clearBulkInput()
         foundTask?.cancel()
         foundKey = nil

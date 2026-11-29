@@ -1880,11 +1880,35 @@ bfe201c
 - 이전 시도에서 창 최소 폭이 사이드바+내용을 담지 못해 사이드바가 안 보였음(사용자 확인 1번 실패 후 수정)
 
 ### 한 일
+- 구현: Claude implementer(서브에이전트). 이전 시도(d702d10)는 참고만 하고 코드를 그대로 복사하지 않았다.
+- 창 구조: 왼쪽 사이드바(190pt 고정, 키 배치 `square.grid.3x2` / 장치 `keyboard` / 앱 플러그인 `puzzlepiece.extension` / 일반 `gearshape`) + 오른쪽 내용 영역. 사이드바 아래에 장치 연결·입력 차단 줄(`MenuBarStatus`, 메뉴바와 같은 출처)과 권한 없음 경고 + "시스템 설정 열기". 권한 배너는 내용 영역 상단.
+- 화면 상태는 순수 값 `SettingsNavigation`(`Clasp/Domain/SettingsNavigation.swift`: 요청한 화면, 마지막 탭, 장치 없으면 장치 화면). `SettingsModel`은 이를 들고 `screen`·`selectScreen`·`selectedTab`·`selectTab`을 제공. 기존 `deviceChooserRequested`·`generalRequested`·`showsDeviceChooser`·`showsGeneral`·`openGeneral`·`closeGeneral`은 없앴다(`openDeviceChooser`/`closeDeviceChooser`는 장치 화면이 쓰므로 유지).
+- 키 배치 화면: 제목 + 장치 표시 버튼(누르면 장치 화면), 격자(P7a·P7b 그대로), 우측 키 상세, 하단 저장 영역.
+- 키 상세(키 하나): 머리(키 번호·행열·상태·키 이름) + 탭 줄(`KeyDetailTabBar`: 동작 / LED, 동작 미지정이면 동작 탭 옆 주황 점 `KeyEdit.actionUnspecified`) + 탭 내용(스크롤) + 공통("바인딩 삭제"). 동작 탭: 대상 앱, 동작 종류·편집, 실행해 보기(②), 앱 메뉴에서 고르기(①, ActionEditorView 안). LED 탭: 팔레트·HEX·장치에서 미리보기(③).
+- 여러 키 선택: 같은 두 탭. 동작 탭에는 대상 앱만, LED 탭에는 색. "선택한 키에 적용"과 Q2 확인은 그대로(적용 버튼은 두 탭 입력을 함께 쓰므로 탭 밖).
+- 탭을 바꿔도 draft는 그대로(탭은 화면 표시만 바꿈). 마지막 탭은 모델이 기억해 다른 키·여러 키 선택에도 유지.
+- 장치·일반 화면은 로직 그대로 두고 크기만 `maxWidth/maxHeight: .infinity`로 바꿈. 일반 화면의 "키 편집으로 돌아가기" 버튼은 사이드바가 대신하므로 뺐다.
+- 창 크기: 최소 폭 = 사이드바 190 + 구분선 1 + (격자 600 + 구분선 1 + 키 상세 최소 380) = 1172, `SettingsView`의 상수 한 곳에서 계산. 사이드바는 고정 폭 + `fixedSize` + `layoutPriority`라 안 밀림. 최소 높이는 모든 화면 공통 `minBodyHeight + 90`(P7a의 contentSize·격자 6행 최소 높이 유지, `.windowResizability(.contentSize)` 그대로).
+- 테스트: `ClaspTests/SettingsScreenTests.swift` 새로 작성 9개(순수 상태 5, 모델 4). draft 유지 테스트는 `draft`와 `edit` 값 자체를 사이드바 왕복 전후로 비교하고 키 이름·색 값도 확인.
+
+### 이전 시도에서 가져온 것 / 새로 짠 것
+- 가져온 것(아이디어): 사이드바 구성·상태 줄 방식, `square.grid.3x2`, 사이드바 고정 폭 + 내용 영역 최소 폭 방식, 화면 상태를 모델에 둠.
+- 새로 짠 것: 화면·탭 상태를 순수 값으로 분리(단위 테스트 가능), 사이드바·탭 줄을 별도 뷰 파일로, 키 상세를 머리/탭/공통으로 재구성, 최소 폭을 상수에서 계산, 아이콘 존재 확인 테스트, 주황 점(Q1), draft를 실제로 비교하는 테스트. 이유: 이전 코드는 기능 단위 분리가 약하고 테스트가 약했으며, 설계 8.2의 주황 점·여러 키 탭 구성이 빠져 있었다.
 
 ### 설계와 달라진 점
+- clasp-ui의 LED 효과(D14, 3-1절)·앱 열기 동작(D15) 그림은 이번 범위 밖이라 뺐다(LED 탭은 색만, 동작 종류는 키 조합·키 순서·메뉴·동작 없음). 앱 플러그인 화면은 안내 문구만(L4).
+- 화면 설계에서 "선택한 키에 적용"은 LED 탭 안에 그려져 있으나, 동작 탭의 대상 앱 입력과 함께 적용되므로 탭 밖 하단에 둠.
+- 저장 영역은 화면 설계에선 우측 열 아래, 구현은 기존대로 내용 영역 전체 폭 하단(동작은 같음).
+- 장치 화면의 "취소"(canClose일 때)는 키 배치로 돌아가는 기존 동작 그대로.
 
 ### 사용자 확인 필요 항목
+- 실제 화면에서 사이드바 4항목·하단 상태·키 상세 탭 모양과 배치(clasp-ui 3절과 비교), `square.grid.3x2` 모양
+- 최소 크기까지 줄였을 때 모든 요소가 보이는지(내 환경 5120x1440 화면에선 확인), 낮은 화면에서 위·아래 잘림이 없는지
+- 사이드바 이동 후 키 배치 복귀 시 저장 안 한 변경이 남아 있는지, 장치 전환·창 닫기·종료 때 저장 질문
+- 키 찾기(Q5), ⌘Tab 표시, 미리보기·실행해 보기가 이전과 같은지
 
 ### 다음 단계로 넘길 것
+- P7g: LED 탭의 효과 UI는 `KeyEditorView.ledTab`·`BulkEditorView`의 `.led` 분기에 추가. P7h: 동작 종류에 앱 열기는 `actionTab`의 동작 종류 선택에 추가. L4: `SettingsView.appPluginsPlaceholder` 교체.
 
 ### 검증 결과
+- 구현 단계(implementer) 결과: Debug·Release 빌드 성공(Swift 6 경고 없음), 전체 테스트 통과(234 케이스, 실패 0). 실행 확인: 최소 크기(1172x734)에서 사이드바 4항목·하단 상태·저장/취소 버튼이 창 안, 사이드바 4화면 전환·LED 탭 유지 확인, config.json 해시 복원(f835cbfc…) 확인. 메인 세션 검증 전.
