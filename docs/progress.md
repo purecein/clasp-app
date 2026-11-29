@@ -1918,3 +1918,9 @@ bfe201c
 ### 사용자 확인 결과
 - 2026-11-29 사용자 확인 1~6 정상(사용자 보고). 1번은 "열린 창에서 모두 보이는지"로 확인
 - 사용자가 알린 로그: `It's not legal to call -layoutSubtreeIfNeeded on a view which is already being laid out. … Break on void _NSDetectedLayoutRecursion(void) to debug. This will be logged only once.` → 원인 조사·수정 진행(P7s-review-4)
+
+### P7s 레이아웃 재귀 경고 조사 ("-layoutSubtreeIfNeeded on a view which is already being laid out")
+- 재현: 앱 시작 직후(설정 창을 열기 전)에 `_NSDetectedLayoutRecursion` 중단점이 걸린다(lldb). 사이드바·탭 전환과 무관.
+- 스택 요약(Clasp 프레임 없음, 전부 시스템): SwiftUI `App.main` → RunLoop → FrontBoardServices `FBSWorkspaceScenesClient createSceneWithIdentity…`(씬 생성) → AppKit 창 `_setFrameCommon:display:` → 뷰 `setFrame:` → frame 변경 알림 옵저버(AppKit 내부) → 창 `_setFrameCommon:display:` → `_layoutViewTree` → `layoutSubtreeIfNeeded` → `_NSDetectedLayoutRecursion`.
+- 비교: P7s 이전(bfe201c) 빌드에서도 같은 스택으로 같은 중단점이 걸린다 → P7s 변경과 무관, 이전부터 있던 것.
+- 판단: SwiftUI/AppKit 내부의 창 프레임 설정·레이아웃 재진입(씬 생성 시점)이며 Clasp 코드가 호출하는 곳이 없어 코드로 막을 수 없다. 코드 수정 없음. AppKit이 "한 번만 기록, 앞으로 깨질 수 있음"이라고 한 경고이며 동작에는 영향이 없다.
