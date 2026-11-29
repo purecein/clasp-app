@@ -169,7 +169,10 @@ struct SettingsDraftTests {
         #expect(reloaded.action.kind == .activateApp)
         let grid = CellInfo.make(keyId: 0, device: draft.work, running: [], isInstalled: { _ in true })
         #expect(grid.actionText == "앱 열기")
-        #expect(!grid.ledOn)
+        #expect(grid.ledOn)
+        #expect(!grid.appRunning)
+        let missing = CellInfo.make(keyId: 0, device: draft.work, running: [], isInstalled: { _ in false })
+        #expect(!missing.appInstalled && !missing.ledOn)
 
         edit.action.kind = .menu
         #expect(edit.action.action == menu)
@@ -452,6 +455,33 @@ struct LEDEffectEditTests {
         d2.apply(e)
         #expect(CellInfo.make(keyId: 5, device: d2.work, running: []) { _ in true }.effect
                 == .blink(speed: .fast, onMs: nil, offMs: nil))
+    }
+
+    @Test func appOpeningEditKeepsStoredEffectAndUsesSteadyInEditorAndGrid() throws {
+        var d = try draft()
+        var edit = KeyEdit(keyId: 0, device: d.work)
+        let blink = LEDEffect.blink(speed: .slow, onMs: nil, offMs: nil)
+        edit.effect = LEDEffectEdit(effect: blink)
+        d.apply(edit)
+
+        edit.action.kind = .activateApp
+        edit.effect.blinkSpeed = .custom
+        edit.effect.blinkOnMs = ""
+        #expect(edit.effect.problem != nil)
+        #expect(edit.blockingProblem == nil)
+        #expect(edit.effectiveEffectEdit.effect == .steady)
+        d.apply(edit)
+        #expect(d.work.binding(forKeyID: 0)?.ledEffect == blink)
+        #expect(CellInfo.make(keyId: 0, device: d.work, running: []) { _ in true }.effect == .steady)
+
+        var reopened = KeyEdit(keyId: 0, device: d.work)
+        reopened.action.kind = .menu
+        reopened.action.menuPath = KeyEdit(keyId: 0, device: d.base).action.menuPath
+        d.apply(reopened)
+        #expect(reopened.effectiveEffectEdit.effect == blink)
+        let b = try #require(d.work.binding(forKeyID: 0))
+        #expect(b.action == d.base.binding(forKeyID: 0)?.action)
+        #expect(b.ledBinding.effectiveEffect == blink)
     }
 }
 

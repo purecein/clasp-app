@@ -128,9 +128,4 @@ final class AppCatalog {
         }
         return (entry, nil)
     }
-
-    /// 설치 여부(칸의 "대상 앱 미설치" 표시용, 7장).
-    static func isInstalled(bundleId: String) -> Bool {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) != nil
-    }
 }

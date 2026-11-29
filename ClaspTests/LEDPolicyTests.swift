@@ -42,6 +42,20 @@ struct LEDPolicyTests {
         #expect(t.values.allSatisfy { $0 == .off })
     }
 
+    @Test func appOpeningKeyUsesSteadyRegardlessOfRunningAndIsOffWhenUninstalled() {
+        var b = bindings
+        b[0].opensApp = true
+        b[0].effect = .blink(speed: .fast, onMs: nil, offMs: nil)
+        let stopped = LEDPolicy.target(bindings: b, running: [], keyCount: 4)
+        let running = LEDPolicy.target(bindings: b, running: ["a"], keyCount: 4)
+        #expect(stopped[0] == LEDState(color: red, effect: .steady))
+        #expect(running[0] == stopped[0])
+        #expect(LEDPolicy.changedKeys(target: stopped, current: running) == [1])
+        #expect(LEDPolicy.changedKeys(target: stopped, current: [:]) == Array(0..<4))
+        let uninstalled = LEDPolicy.target(bindings: b, running: [], keyCount: 4, uninstalled: ["a"])
+        #expect(uninstalled[0] == .off)
+    }
+
     @Test func noActionIsOffEvenIfRunning() {
         let t = LEDPolicy.target(bindings: bindings, running: ["a", "b"], keyCount: 24)
         #expect(t[2] == .off)
@@ -102,14 +116,23 @@ struct LEDPolicyTests {
 
     @Test func amongLimitsToAppKeys() {
         let target = LEDPolicy.target(bindings: bindings, running: ["a"], keyCount: 24)
-        let among = LEDPolicy.keys(boundTo: ["b"], bindings: bindings)
+        let among = LEDPolicy.keysAffectedByRunningChange(["b"], bindings: bindings)
         #expect(among == [3])
         #expect(LEDPolicy.changedKeys(target: target, current: [:], among: among) == [3])
     }
 
     @Test func keysBoundToIncludesNoActionKeys() {
-        #expect(LEDPolicy.keys(boundTo: ["a"], bindings: bindings) == [0, 1, 2])
-        #expect(LEDPolicy.keys(boundTo: ["zzz"], bindings: bindings).isEmpty)
+        #expect(LEDPolicy.keysAffectedByRunningChange(["a"], bindings: bindings) == [0, 1, 2])
+        #expect(LEDPolicy.keysAffectedByRunningChange(["zzz"], bindings: bindings).isEmpty)
+    }
+
+    @Test func runningChangeScopeExcludesAppOpeningKeysEvenWithoutCurrentDeviceState() {
+        var b = bindings
+        b[0].opensApp = true
+        let among = LEDPolicy.keysAffectedByRunningChange(["a"], bindings: b)
+        let target = LEDPolicy.target(bindings: b, running: ["a"], keyCount: 4)
+        #expect(among == [1, 2])
+        #expect(LEDPolicy.changedKeys(target: target, current: [:], among: among) == [1, 2])
     }
 
     @Test func noBindingsMeansAllOff() {

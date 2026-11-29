@@ -6,7 +6,7 @@
 import ClaspDevice
 
 /// LED 계산에 필요한 바인딩 속성만 뽑은 값. P6a에서 설정 파일의 바인딩에서 만든다.
-struct LEDBinding: Sendable, Equatable {
+nonisolated struct LEDBinding: Sendable, Equatable {
     var keyID: Int
     var bundleId: String
     var color: RGB
@@ -14,22 +14,30 @@ struct LEDBinding: Sendable, Equatable {
     var effect: LEDEffect = .steady
     /// 동작이 지정되어 있는가. 동작이 없으면 LED는 끈다(Q1).
     var hasAction: Bool
+    var opensApp = false
+
+    var effectiveEffect: LEDEffect { opensApp ? .steady : effect }
+
+    func isLit(running: Bool, installed: Bool) -> Bool {
+        hasAction && installed && (opensApp || running)
+    }
 }
 
 /// LED 목표 상태 계산(설계 6.3). 순수 함수만 둔다.
 enum LEDPolicy {
     /// 모든 키(0..<keyCount)의 목표 (색, 효과). 끔 = 000000 + steady(D5, 6.3).
-    /// 바인딩 없음 → 끔 / 동작 미지정 → 끔 / 대상 앱 실행 중 → 바인딩 색+효과(D14) / 실행 중 아님 → 끔.
+    /// 바인딩·동작 없음 또는 미설치 → 끔 / 앱 열기 → 바인딩 색+steady(D15) / 그 외 실행 중 → 바인딩 색+효과(D14).
     /// 같은 키에 바인딩이 둘 이상이면 먼저 나온 것을 쓴다(설정 파일 검증은 P6a).
     /// 미리보기(제안 ③) 중인 키는 위 규칙과 관계없이 미리보기 색+효과가 우선한다(5.1, 6.2).
-    static func target(bindings: [LEDBinding], running: Set<String>, keyCount: Int, preview: LEDPreview? = nil) -> [Int: LEDState] {
+    static func target(bindings: [LEDBinding], running: Set<String>, keyCount: Int,
+                       uninstalled: Set<String> = [], preview: LEDPreview? = nil) -> [Int: LEDState] {
         var result: [Int: LEDState] = [:]
         for key in 0..<keyCount { result[key] = .off }
         var seen: Set<Int> = []
         for binding in bindings where (0..<keyCount).contains(binding.keyID) {
             guard seen.insert(binding.keyID).inserted else { continue }
-            if binding.hasAction, running.contains(binding.bundleId) {
-                result[binding.keyID] = LEDState(color: binding.color, effect: binding.effect.deviceEffect)
+            if binding.isLit(running: running.contains(binding.bundleId), installed: !uninstalled.contains(binding.bundleId)) {
+                result[binding.keyID] = LEDState(color: binding.color, effect: binding.effectiveEffect.deviceEffect)
             }
         }
         if let preview, (0..<keyCount).contains(preview.keyId) {
@@ -48,8 +56,8 @@ enum LEDPolicy {
         }
     }
 
-    /// 주어진 앱들에 바인딩된 키(동작 유무와 관계없이. 바인딩이 있는 키만).
-    static func keys(boundTo bundleIds: Set<String>, bindings: [LEDBinding]) -> Set<Int> {
-        Set(bindings.filter { bundleIds.contains($0.bundleId) }.map(\.keyID))
+    /// 앱 실행·종료로 갱신할 키. 앱 열기 키의 목표는 실행 상태와 무관하다.
+    static func keysAffectedByRunningChange(_ bundleIds: Set<String>, bindings: [LEDBinding]) -> Set<Int> {
+        Set(bindings.filter { !$0.opensApp && bundleIds.contains($0.bundleId) }.map(\.keyID))
     }
 }

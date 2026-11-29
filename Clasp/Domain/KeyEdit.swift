@@ -222,6 +222,8 @@ nonisolated struct KeyEdit: Sendable, Equatable {
     }
 
     var colorValue: RGB? { HexColor.parse(colorText) }
+    var opensApp: Bool { action.kind == .activateApp }
+    var effectiveEffectEdit: LEDEffectEdit { opensApp ? LEDEffectEdit() : effect }
 
     /// Q1: 대상 앱은 있는데 동작이 지정되지 않음(동작 탭 이름 옆 주황 점). 바인딩이 없는 빈 키는 해당 없음.
     var actionUnspecified: Bool { app != nil && action.action == nil }
@@ -230,6 +232,6 @@ nonisolated struct KeyEdit: Sendable, Equatable {
     var blockingProblem: String? {
         guard app != nil else { return nil }
         if colorValue == nil { return "LED 색은 6자리 HEX(예: 00E5FF)여야 합니다" }
-        return effect.problem ?? action.blockingProblem
+        return effectiveEffectEdit.problem ?? action.blockingProblem
     }
 }

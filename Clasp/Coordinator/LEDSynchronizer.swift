@@ -97,8 +97,8 @@ final class LEDSynchronizer {
 
     private func request(reason: String, apps: Set<String>) {
         guard driver != nil, !terminating, !paused else { return }  // 일시 정지 중에는 LED를 켜지 않는다
-        let touched = LEDPolicy.keys(boundTo: apps, bindings: bindings)
-        guard !touched.isEmpty else { return }  // 바인딩 대상이 아닌 앱
+        let touched = LEDPolicy.keysAffectedByRunningChange(apps, bindings: bindings)
+        guard !touched.isEmpty else { return }
         pendingApps.formUnion(apps)
         Logger.led.info("동기화 요청(앱 \(apps.sorted().joined(separator: ","), privacy: .public)): \(reason, privacy: .public)")
         startLoopIfNeeded()
@@ -179,10 +179,10 @@ final class LEDSynchronizer {
             pendingKeys = []
 
             let pausedAtStart = paused
+            let among = all ? nil : LEDPolicy.keysAffectedByRunningChange(apps, bindings: bindings).union(keys)
             let target = pausedAtStart
                 ? Dictionary(uniqueKeysWithValues: (0..<keyCount).map { ($0, LEDState.off) })
-                : LEDPolicy.target(bindings: bindings, running: monitor.runningBundleIds, keyCount: keyCount, preview: previewState.current)
-            let among = all ? nil : LEDPolicy.keys(boundTo: apps, bindings: bindings).union(keys)
+                : activeTarget(among: among)
             let changed = force
                 ? Array(0..<keyCount)
                 : LEDPolicy.changedKeys(target: target, current: driver.ledState, among: among)
@@ -208,6 +208,17 @@ final class LEDSynchronizer {
             Logger.led.info("동기화 결과: \(self.lastResult, privacy: .public)")
             onChange?()
         }
+    }
+
+    private func activeTarget(among: Set<Int>?) -> [Int: LEDState] {
+        let running = monitor.runningBundleIds
+        // 실행 중인 앱은 이미 확인됐다. 꺼져 있어도 켜야 할 앱 열기 키만 LaunchServices에 묻는다.
+        let candidates = bindings.filter {
+            (among?.contains($0.keyID) ?? true) && $0.opensApp && !running.contains($0.bundleId)
+        }
+        let uninstalled = Set(candidates.map(\.bundleId)).filter { !AppMonitor.isInstalled(bundleId: $0) }
+        return LEDPolicy.target(bindings: bindings, running: running, keyCount: keyCount,
+                                uninstalled: uninstalled, preview: previewState.current)
     }
 
     /// 장치 전환(P7c 사용자 결정): 이 드라이버에 더 쓰지 않도록 떼어 내고, 쓰기 루프가 끝나길 기다린 뒤 24키에 000000을 쓴다(D6과 같이 Save 없음).

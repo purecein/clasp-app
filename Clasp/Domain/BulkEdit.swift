@@ -94,9 +94,9 @@ nonisolated extension DeviceConfig {
         .summarize(keys.map { binding(forKeyID: $0)?.ledColor.hex })
     }
 
-    /// 선택 키의 LED 효과 값(바인딩 없음 = 없음)
+    /// 선택 키에 적용되는 LED 효과 값(바인딩 없음 = 없음)
     func bulkEffect(forKeys keys: [Int]) -> BulkValue<LEDEffect> {
-        .summarize(keys.map { binding(forKeyID: $0)?.ledEffect })
+        .summarize(keys.map { binding(forKeyID: $0)?.ledBinding.effectiveEffect })
     }
 
     func bulkPlan(keys: [Int], input: BulkInput) -> BulkPlan {

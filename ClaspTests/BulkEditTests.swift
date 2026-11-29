@@ -194,6 +194,24 @@ struct BulkEditTests {
         #expect(!d.hasChanges)
     }
 
+    @Test func bulkColorAppliesToAppOpeningKeyButEffectIsPreserved() throws {
+        var d = try draft()
+        var edit = KeyEdit(keyId: 0, device: d.work)
+        let original = LEDEffect.blink(speed: .slow, onMs: nil, offMs: nil)
+        edit.effect = LEDEffectEdit(effect: original)
+        d.apply(edit)
+        edit.action.kind = .activateApp
+        d.apply(edit)
+
+        let color = try #require(d.work.binding(forKeyID: 1)?.ledColor)
+        let effect = LEDEffect.blink(speed: .fast, onMs: nil, offMs: nil)
+        d.applyBulk(keys: [0, 1], input: BulkInput(app: nil, color: color, effect: effect), clearActions: false)
+        #expect(d.work.binding(forKeyID: 0)?.action == .activateApp)
+        #expect(d.work.binding(forKeyID: 0)?.ledColor == color)
+        #expect(d.work.binding(forKeyID: 0)?.ledEffect == original)
+        #expect(d.work.binding(forKeyID: 1)?.ledEffect == effect)
+    }
+
     @Test func appAndEffectOntoEmptyKeyCreatesBindingWithEffect() throws {
         var d = try draft()
         let effect = LEDEffect.blink(speed: .slow, onMs: nil, offMs: nil)

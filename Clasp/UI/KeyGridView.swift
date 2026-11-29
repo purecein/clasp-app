@@ -91,9 +91,16 @@ struct KeyCellView: View {
                 Text(info?.name ?? "").font(.headline).lineLimit(1)
                 Spacer(minLength: 0)
                 if let info, info.kind != .empty {
-                    Text(info.ledOn ? "LED 켬" : "LED 끔")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(info.ledOn ? Color.green : Color.secondary)
+                    if info.opensApp, info.ledOn, let tint {
+                        Circle().fill(tint)
+                            .frame(width: 11, height: 11)
+                            .background(Circle().fill(tint.opacity(0.25)).frame(width: 18, height: 18))
+                            .accessibilityLabel("LED 켬")
+                    } else {
+                        Text(info.ledOn ? "LED 켬" : "LED 끔")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(info.ledOn ? Color.green : Color.secondary)
+                    }
                 }
             }
             Spacer(minLength: 0)

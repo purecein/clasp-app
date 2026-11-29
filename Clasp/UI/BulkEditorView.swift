@@ -148,7 +148,8 @@ struct BulkEditorView: View {
                 }
                 Spacer()
                 Button("장치에서 미리보기") { model.previewBulk() }
-                    .disabled(!model.previewAvailability.isReady || model.bulkPreviewColor == nil || model.bulkEffectEdit?.problem != nil)
+                    .disabled(!model.previewAvailability.isReady || model.bulkPreviewColor == nil
+                              || (!model.bulkPreviewOpensApp && model.bulkEffectEdit?.problem != nil))
                     .help(model.previewAvailability.message ?? "고른 색과 효과를 선택한 키 중 가장 작은 번호 하나의 LED에 잠깐 켭니다(저장하지 않음)")
             }
             if let message = model.previewAvailability.message {
@@ -210,6 +211,7 @@ struct BulkEditorView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("일괄 지정 규칙 (D8)").font(.caption.bold())
             Text("• 동작 탭: 대상 앱 · LED 탭: 색과 효과")
+            Text("• 앱 열기 키에는 색만 적용하고 기존 효과는 보존합니다")
             Text("• 동작은 키를 하나씩 선택해 지정합니다")
             Text("• 선택한 키의 값이 서로 다르면 \"여러 값\"으로 표시")
             Text("• 키 이름은 키마다 따로 입력합니다")

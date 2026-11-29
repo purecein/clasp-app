@@ -129,12 +129,19 @@ final class SettingsModel {
 
     /// 키 하나 편집의 미리보기: 편집 중인 색(저장 전)을 그 키에 켠다.
     func previewSingle() {
-        guard let e = edit, let color = e.colorValue, e.effect.problem == nil else { return }
-        coordinator.startLEDPreview(keyId: e.keyId, color: color, effect: e.effect.effect)
+        guard let e = edit, let color = e.colorValue else { return }
+        let effect = e.effectiveEffectEdit
+        guard effect.problem == nil else { return }
+        coordinator.startLEDPreview(keyId: e.keyId, color: color, effect: effect.effect)
     }
 
     /// 일괄 패널의 미리보기. ledPreview는 한 번에 한 키(6.2)라서 선택한 키 중 가장 작은 번호 하나에 켠다.
     var bulkPreviewKey: Int? { selectedKeys.min() }
+
+    var bulkPreviewOpensApp: Bool {
+        guard let key = bulkPreviewKey else { return false }
+        return draft?.work.binding(forKeyID: key)?.opensApp == true
+    }
 
     /// 일괄 패널에서 미리볼 색: 입력한 색, 없으면 선택한 키들의 색이 모두 같을 때 그 색
     var bulkPreviewColor: RGB? {
@@ -144,8 +151,11 @@ final class SettingsModel {
     }
 
     func previewBulk() {
-        guard let key = bulkPreviewKey, let color = bulkPreviewColor, bulkEffectEdit?.problem == nil else { return }
-        let effect = bulkEffectEdit?.effect ?? draft?.work.binding(forKeyID: key)?.ledEffect ?? .steady
+        guard let key = bulkPreviewKey, let color = bulkPreviewColor else { return }
+        let opensApp = bulkPreviewOpensApp
+        guard opensApp || bulkEffectEdit?.problem == nil else { return }
+        let effect: LEDEffect = opensApp ? .steady :
+            bulkEffectEdit?.effect ?? draft?.work.binding(forKeyID: key)?.ledEffect ?? .steady
         coordinator.startLEDPreview(keyId: key, color: color, effect: effect)
     }
 
@@ -430,11 +440,12 @@ final class SettingsModel {
     /// 바인딩된 앱의 설치 여부(LaunchServices 조회)를 draft가 바뀔 때만 갱신한다(렌더링마다 묻지 않는다).
     func refreshInstalled() {
         for b in draft?.work.bindings ?? [] where installedCache[b.app.bundleId] == nil {
-            installedCache[b.app.bundleId] = AppCatalog.isInstalled(bundleId: b.app.bundleId)
+            installedCache[b.app.bundleId] = AppMonitor.isInstalled(bundleId: b.app.bundleId)
         }
     }
 
     func cell(_ keyId: Int) -> CellInfo? {
+        _ = runningTick
         guard let device = draft?.work else { return nil }
         return CellInfo.make(keyId: keyId, device: device, running: coordinator.appMonitor.runningBundleIds) { id in
             installedCache[id] ?? true

@@ -78,8 +78,11 @@ nonisolated struct KeyBinding: Sendable, Equatable {
     var ledEffectExtra: [String: JSONValue] = [:]
     var extra: [String: JSONValue] = [:]
 
+    var opensApp: Bool { action == .activateApp }
+
     var ledBinding: LEDBinding {
-        LEDBinding(keyID: keyId, bundleId: app.bundleId, color: ledColor, effect: ledEffect, hasAction: action != nil)
+        LEDBinding(keyID: keyId, bundleId: app.bundleId, color: ledColor, effect: ledEffect,
+                   hasAction: action != nil, opensApp: opensApp)
     }
 }
 

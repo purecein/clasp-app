@@ -70,11 +70,16 @@ struct KeyEditorView: View {
     @ViewBuilder private func ledTab(_ edit: KeyEdit) -> some View {
         section("LED 색 (켜짐)") { colorSection(edit) }
             .disabled(edit.app == nil)
+        if edit.opensApp {
+            Text("앱 열기 키는 항상 켜짐 유지").font(.caption).foregroundStyle(.secondary)
+        }
         LEDEffectEditorView(value: Binding(
-            get: { model.edit?.effect },
-            set: { if let effect = $0 { model.edit?.effect = effect } }
+            get: { model.edit?.effectiveEffectEdit },
+            set: { effect in
+                if let effect, model.edit?.opensApp == false { model.edit?.effect = effect }
+            }
         ))
-        .disabled(edit.app == nil)
+        .disabled(edit.app == nil || edit.opensApp)
         if edit.app == nil {
             Text("대상 앱을 고르면 LED 색과 효과를 정할 수 있습니다 (동작 탭)").font(.caption).foregroundStyle(.secondary)
         }
@@ -107,6 +112,7 @@ struct KeyEditorView: View {
     private func statusText(_ info: CellInfo?) -> String {
         guard let info, info.kind != .empty else { return "" }
         if !info.appInstalled { return " · 대상 앱 미설치" }
+        if info.opensApp, !info.appRunning, info.ledOn { return " · 대상 앱 실행 안 됨 · LED 켜짐" }
         return info.appRunning ? (info.ledOn ? " · 대상 앱 실행 중 · LED 켜짐" : " · 대상 앱 실행 중 · 동작 미지정이라 LED 꺼짐")
                                : " · 대상 앱 실행 안 됨 · LED 꺼짐"
     }
@@ -195,7 +201,7 @@ struct KeyEditorView: View {
                 }
                 Spacer()
                 Button("장치에서 미리보기") { model.previewSingle() }
-                    .disabled(!model.previewAvailability.isReady || edit.colorValue == nil || edit.effect.problem != nil)
+                    .disabled(!model.previewAvailability.isReady || edit.colorValue == nil || edit.effectiveEffectEdit.problem != nil)
                     .help(model.previewAvailability.message ?? "고른 색과 효과를 이 키 LED에 잠깐 켭니다(저장하지 않음)")
             }
             if let message = model.previewAvailability.message {

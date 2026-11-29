@@ -55,6 +55,11 @@ final class AppMonitor {
 
     private static let minimumSide: CGFloat = 64
 
+    /// LaunchServices가 대상 앱을 찾을 수 있는지 조회한다(7장).
+    static func isInstalled(bundleId: String) -> Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) != nil
+    }
+
     /// 앞→뒤 순서의 목록에서 주어진 PID가 소유한 가장 앞의 일반 창을 고른다.
     /// 화면 기록 권한이 필요 없는 PID·크기·레이어·알파만 읽는다.
     static func frontWindowBounds(pids: Set<pid_t>) -> CGRect? {
