@@ -7,7 +7,7 @@
 nonisolated enum SettingsScreen: Sendable, Equatable, CaseIterable {
     case keyLayout   // 키 배치(기본, 8.2)
     case device      // 장치(8.4)
-    case appPlugins  // 앱 플러그인(8.5, L4 전에는 빈 화면)
+    case appPlugins  // 앱 플러그인(8.5)
     case general     // 일반(8.6)
 
     var title: String {

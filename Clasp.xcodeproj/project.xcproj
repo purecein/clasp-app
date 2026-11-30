@@ -15,6 +15,7 @@
     { "kind": "folder", "path": "ClaspDevice", "target-membership": [ "ClaspDevice" ] },
     { "kind": "folder", "path": "ClaspDeviceTests", "target-membership": [ "ClaspDeviceTests" ] },
     { "kind": "folder", "path": "ClaspTests", "target-membership": [ "ClaspTests" ] },
+    { "path": "plugins/lightroom/ClaspLR.lrplugin", "type": "folder", "target-membership": [ "Clasp/resources" ] },
     {
       "kind": "group",
       "name": "Products",

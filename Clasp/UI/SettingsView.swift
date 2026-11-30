@@ -20,6 +20,7 @@ struct SettingsView: View {
     let accessibility: AccessibilityPermission
     @State private var model: SettingsModel
     @State private var chooser: DeviceChooserModel
+    @State private var pluginManager = PluginManager()
 
     /// 격자 6행(84) + 행 간격 5×8 + 안내 문구·간격(약 28) + 위아래 여백 32 에 여유. 창은 이 값으로 열리고,
     /// 화면이 낮으면 창이 줄어들 수 있으며 그때는 격자·편집 영역이 스크롤된다.
@@ -75,19 +76,9 @@ struct SettingsView: View {
         switch model.screen {
         case .keyLayout: editorBody
         case .device: DeviceChooserView(model: chooser)
-        case .appPlugins: appPluginsPlaceholder
+        case .appPlugins: AppPluginsView(manager: pluginManager)
         case .general: GeneralSettingsView(coordinator: keypad.coordinator)
         }
-    }
-
-    /// 앱 플러그인 화면(8.5)은 L4에서 채운다. 지금은 안내만.
-    private var appPluginsPlaceholder: some View {
-        VStack(spacing: 8) {
-            Image(systemName: SettingsScreen.appPlugins.symbolName).font(.largeTitle).foregroundStyle(.secondary)
-            Text("앱 플러그인").font(.title3.bold())
-            Text("아직 제공하지 않습니다").font(.callout).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// 키 배치 화면(상단 / 격자 / 키 상세 / 하단)
