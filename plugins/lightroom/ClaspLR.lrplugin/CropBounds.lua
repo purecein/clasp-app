@@ -10,7 +10,7 @@ local fullImage = { left = 0, top = 0, right = 1, bottom = 1 }
 local ratioTolerance = 1e-12
 
 -- Bounds are in the original image axes. Dimensions and the returned ratio use display axes.
-return function(width, height, reference, swapAxes)
+return function(width, height, reference, swapAxes, displayTarget)
     if not isPositiveFinite(width) or not isPositiveFinite(height) then
         return nil
     end
@@ -37,7 +37,7 @@ return function(width, height, reference, swapAxes)
     end
     -- Allow for rounding in the normalized spans of square and already fitted crops.
     local displayRatio = swapAxes and 1 / ratio or ratio
-    local displayTarget = displayRatio > 1 + ratioTolerance and 5 / 4 or 4 / 5
+    displayTarget = displayTarget or (displayRatio > 1 + ratioTolerance and 5 / 4 or 4 / 5)
     local targetRatio = swapAxes and 1 / displayTarget or displayTarget
     if ratio > targetRatio + ratioTolerance then
         local inset = referenceWidth * (1 - targetRatio / ratio) / 2

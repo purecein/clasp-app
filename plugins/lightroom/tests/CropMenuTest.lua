@@ -61,7 +61,7 @@ local writeCases = {
 local skipCases = {
     { "no selection", absent = true, log = "no selected photo" },
     { "video", video = true, log = "target is a video" },
-    { "straightened", angle = -4.25, log = "photo is straightened (angle=-4.25)" },
+    { "straighten angle out of range", angle = -45.01, log = "straighten angle out of range (angle=-45.01)" },
     { "unknown angle", angle = false, log = "straighten angle unavailable" },
     { "bad dimensions", width = 0, log = "dimensions unavailable or invalid" },
     { "target changed before switching", targetChangesOn = 2, input = true, log = "target photo changed" },
@@ -243,7 +243,7 @@ local function runCase(case, attemptsWrite)
         return setfenv(assert(loadfile(root .. path)), environment)()
     end
     rawset(environment, "require", function(path)
-        assert(path == "CropBounds.lua" or path == "CropFourByFiveTask.lua")
+        assert(path == "CropBounds.lua" or path == "CropStraightenedBounds.lua" or path == "CropFourByFiveTask.lua")
         return loadPluginFile(path)
     end)
     loadPluginFile(menus[1].file)
