@@ -125,25 +125,7 @@ local function verifyCropRatio(trace, photo, targetRatio)
         width, height, expected, matches and "일치" or "불일치"))
 end
 
-local function writeBounds(trace, method, catalog, photo, photoId, bounds)
-    if method ~= "B applyDevelopSettings" then
-        if method == "C 초기화 후 A" then
-            if not isActiveCrop(catalog, photoId) then
-                return false
-            end
-            trace("Resetting crop angle and frame before writing bounds")
-            LrDevelopController.resetCrop()
-        end
-        for _, edge in ipairs({ "Left", "Top", "Right", "Bottom" }) do
-            if not isActiveCrop(catalog, photoId) then
-                return false
-            end
-            -- L2-2 exception A: these four names are not documented setValue parameters.
-            LrDevelopController.setValue("Crop" .. edge, bounds[edge:lower()])
-        end
-        return true
-    end
-
+local function writeBounds(catalog, photo, photoId, bounds)
     local wrote = false
     catalog:withWriteAccessDo("ClaspLR Crop 4:5 [B]", function()
         if not isActiveCrop(catalog, photoId) then
@@ -161,7 +143,7 @@ local function writeBounds(trace, method, catalog, photo, photoId, bounds)
     return wrote
 end
 
-local function crop(trace, method)
+local function crop(trace)
     local catalog = LrApplication.activeCatalog()
     local photo = catalog:getTargetPhoto()
     if not photo then
@@ -220,7 +202,7 @@ local function crop(trace, method)
         return
     end
 
-    -- Use the pre-write snapshot for all methods, including before C resets the crop.
+    -- Use the bounds read after opening the crop tool.
     local reference = {
         left = before.CropLeft,
         top = before.CropTop,
@@ -250,7 +232,7 @@ local function crop(trace, method)
         bounds.left, bounds.top, bounds.right, bounds.bottom
     ))
 
-    local ok, wrote = LrTasks.pcall(writeBounds, trace, method, catalog, photo, photoId, bounds)
+    local ok, wrote = LrTasks.pcall(writeBounds, catalog, photo, photoId, bounds)
     -- Read after the write gate has exited, including when a write raises an error.
     local readOk, after = readBack(trace, photo, "After write")
     LrTasks.sleep(readbackDelay)
@@ -274,14 +256,14 @@ local function crop(trace, method)
     end
 end
 
-return function(method)
+return function()
     local logger = LrLogger("ClaspLR")
     logger:enable("logfile")
     local function trace(message)
-        logger:trace("ClaspLR [" .. method .. "]: " .. message)
+        logger:trace("ClaspLR [B applyDevelopSettings]: " .. message)
     end
     trace("Crop 4:5 menu invoked")
     LrTasks.startAsyncTask(function()
-        crop(trace, method)
+        crop(trace)
     end, "ClaspLR Crop 4:5")
 end

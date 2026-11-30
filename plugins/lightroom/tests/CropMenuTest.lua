@@ -3,72 +3,58 @@ local root = "plugins/lightroom/ClaspLR.lrplugin/"
 local manifest = dofile(root .. "Info.lua")
 assert(manifest.LrLibraryMenuItems == nil)
 local menus = manifest.LrExportMenuItems
-assert(#menus == 4)
+assert(#menus == 1)
 assert(menus[1].title == "크롭 4:5")
-assert(menus[2].title == "크롭 4:5 [A setValue]" and menus[2].file ~= menus[1].file)
-assert(menus[3].title == "크롭 4:5 [B applyDevelopSettings]" and menus[3].file == menus[1].file)
-assert(menus[4].title == "크롭 4:5 [C 초기화 후 A]" and menus[4].file ~= menus[1].file
-    and menus[4].file ~= menus[2].file)
+assert(menus[1].file == "CropFourByFiveApply.lua")
 assert(manifest.LrSdkVersion == 16 and manifest.LrSdkMinimumVersion == 6)
 assert(manifest.LrPluginName == "ClaspLR")
 assert(manifest.LrToolkitIdentifier == "net.ceinfactory.app.Clasp.lightroom")
-print("PASS: menu registration and default B dispatch")
+print("PASS: menu registration")
 
 local fields = { "CropLeft", "CropTop", "CropRight", "CropBottom" }
-local methods = { "B applyDevelopSettings", "A setValue", "B applyDevelopSettings", "C 초기화 후 A" }
 local writeCases = {
-    { "default B from Library on cropped landscape", menu = 1, switches = 1, gate = 1, writes = 1 },
-    { "explicit A already in Develop", menu = 2, module = "develop", writes = 4 },
-    { "B from Library", menu = 3, switches = 1, gate = 1, writes = 1 },
-    { "B already in Develop", menu = 3, module = "develop", gate = 1, writes = 1 },
-    { "default B from Develop on uncropped landscape", module = "develop", uncropped = true, gate = 1, writes = 1 },
-    { "default B from Develop on cropped portrait", module = "develop", portrait = true, gate = 1, writes = 1 },
-    { "default B preserves fitted portrait edges", module = "develop", portrait = true, fitted = true, gate = 1, writes = 1 },
-    { "B on uncropped portrait", menu = 3, module = "develop", portrait = true, uncropped = true, gate = 1, writes = 1 },
-    { "C on uncropped portrait", menu = 4, module = "develop", portrait = true, uncropped = true, resets = 1, writes = 4 },
-    { "A exposes deferred portrait bounds after sleep", menu = 2, module = "develop", portrait = true,
-        writes = 4, deferred = true, changeOnSleep = true },
-    { "B passes portrait bounds together", menu = 3, module = "develop", portrait = true, gate = 1, writes = 1 },
-    { "C resets before writing portrait bounds", menu = 4, module = "develop", portrait = true, resets = 1, writes = 4 },
-    { "C resets before writing landscape bounds", menu = 4, module = "develop", resets = 1, writes = 4 },
-    { "A uses crop after opening tool", menu = 2, changedBounds = true, writes = 4 },
-    { "default B uses crop after opening tool", changedBounds = true, gate = 1, writes = 1 },
-    { "C uses crop after opening tool and before reset", menu = 4, changedBounds = true, resets = 1, writes = 4 },
-    { "C stops if the tool closes after reset", menu = 4, module = "develop", resets = 1,
-        closeAfterReset = true, log = "Crop write stopped" },
-    { "C reads after reset error", menu = 4, module = "develop", resets = 1, failReset = true, error = "mock reset error" },
-    { "A stops on SDK error and reads partial write", menu = 2, writes = 2, failA = true, error = "mock setValue error" },
-    { "A stops on tool change and reads partial write", menu = 2, writes = 1, closeAfterEdge = true, log = "Crop write stopped" },
-    { "B reads after rejected gate", menu = 3, gate = 1, writes = 1, rejectGate = true, error = "mock rejected gate" },
-    { "B reads after busy gate", menu = 3, gate = 1, busyGate = true, error = "mock busy gate" },
-    { "B skips if target changes in gate", menu = 3, gate = 1, changeInGate = true, log = "Crop write stopped" },
-    { "A readback error remains visible", menu = 2, writes = 4, failRead = true, error = "mock readback error" },
-    { "A delayed readback error remains visible", menu = 2, writes = 4, failDelayed = true, error = "mock delayed readback error" },
-    { "A preserves write error across readback failures", menu = 2, writes = 2, failA = true, failRead = true,
-        failDelayed = true, error = "mock setValue error" },
-    { "default B applies assumed BC axes to full rotated portrait", uncropped = true, portrait = true,
+    { "cropped landscape from Library", switches = 1, gate = 1, writes = 1 },
+    { "cropped landscape in Develop", module = "develop", gate = 1, writes = 1 },
+    { "keeps AB axes on uncropped landscape in Develop", module = "develop", uncropped = true,
+        width = 9504, height = 6336, orientation = "AB", axes = "orientation [미확인]",
+        verification = "croppedDimensions=7920x6336 expected=5:4 검증=일치", gate = 1, writes = 1 },
+    { "cropped portrait in Develop", module = "develop", portrait = true, gate = 1, writes = 1 },
+    { "preserves fitted portrait edges", module = "develop", portrait = true, fitted = true, gate = 1, writes = 1 },
+    { "uncropped portrait", module = "develop", portrait = true, uncropped = true, gate = 1, writes = 1 },
+    { "exposes deferred portrait bounds on the original photo after sleep", module = "develop", portrait = true,
+        gate = 1, writes = 1, deferred = true, changeOnSleep = true },
+    { "uses crop after opening tool", changedBounds = true, gate = 1, writes = 1 },
+    { "reads after rejected gate", gate = 1, writes = 1, rejectGate = true, error = "mock rejected gate" },
+    { "reads after busy gate", gate = 1, busyGate = true, error = "mock busy gate" },
+    { "skips if target changes in gate", gate = 1, changeInGate = true, log = "Crop write stopped" },
+    { "readback error remains visible", gate = 1, writes = 1, failRead = true, error = "mock readback error" },
+    { "delayed readback error remains visible", gate = 1, writes = 1, failDelayed = true,
+        error = "mock delayed readback error" },
+    { "preserves write error across readback failures", gate = 1, writes = 1, failApply = true, failRead = true,
+        failDelayed = true, error = "mock apply error" },
+    { "applies assumed BC axes to full rotated portrait", uncropped = true, portrait = true,
         width = 6336, height = 9504, orientation = "BC", axes = "orientation [미확인]",
         rotated = true, verification = "croppedDimensions=6336x7920 expected=4:5 검증=일치", gate = 1, writes = 1 },
-    { "C applies assumed DA axes to full rotated portrait", menu = 4, uncropped = true, portrait = true,
+    { "applies assumed DA axes to full rotated portrait", uncropped = true, portrait = true,
         width = 6336, height = 9504, orientation = "DA", axes = "orientation [미확인]",
-        rotated = true, verification = "croppedDimensions=6336x7920 expected=4:5 검증=일치", resets = 1, writes = 4 },
-    { "B recognizes swapped geometry with unknown orientation", portrait = true, orientation = "other",
+        rotated = true, verification = "croppedDimensions=6336x7920 expected=4:5 검증=일치", gate = 1, writes = 1 },
+    { "recognizes swapped geometry with unknown orientation", portrait = true, orientation = "other",
         customReference = { 0.1, 0.25, 0.8, 0.75 }, reportedBefore = { width = 2000, height = 4200 },
         customExpected = { 29 / 120, 0.25, 79 / 120, 0.75 }, axes = "croppedDimensions", rotated = true,
         verification = "croppedDimensions=2000x2500 expected=4:5 검증=일치", gate = 1, writes = 1 },
-    { "A uses direct geometry when it conflicts with orientation mapping", menu = 2, orientation = "BC",
+    { "uses direct geometry when it conflicts with orientation mapping", orientation = "BC",
         customReference = { 0.1, 0.25, 0.8, 0.75 }, reportedBefore = { width = 4200, height = 2000 },
         customExpected = { 29 / 120, 0.25, 79 / 120, 0.75 }, axes = "croppedDimensions",
         reportedAfter = { width = 2501, height = 2000 },
-        verification = "croppedDimensions=2501x2000 expected=5:4 검증=일치", writes = 4 },
-    { "B falls back to assumed axes when both geometric predictions fit", portrait = true, orientation = "AD",
+        verification = "croppedDimensions=2501x2000 expected=5:4 검증=일치", gate = 1, writes = 1 },
+    { "falls back to assumed axes when both geometric predictions fit", portrait = true, orientation = "AD",
         customReference = { 0, 0, 1, 0.9999 }, reportedBefore = { width = 4000, height = 6000 },
         customExpected = { 1 / 12 + 1 / 24000, 0, 11 / 12 - 1 / 24000, 0.9999 },
         axes = "orientation [미확인]", rotated = true, gate = 1, writes = 1 },
-    { "B verifies display ratio even when edges were accepted", uncropped = true, portrait = true,
+    { "verifies display ratio even when edges were accepted", uncropped = true, portrait = true,
         orientation = "AB", axes = "orientation [미확인]", reportedAfter = { width = 5000, height = 4000 },
         verification = "croppedDimensions=5000x4000 expected=4:5 검증=불일치", gate = 1, writes = 1 },
-    { "B reports unavailable verification when cropped dimensions raise", uncropped = true, orientation = "other",
+    { "reports unavailable verification when cropped dimensions raise", uncropped = true, orientation = "other",
         axes = "unchanged axes [미확인]", metadataError = true,
         verification = "croppedDimensions=unavailable expected=5:4 검증=미확인", gate = 1, writes = 1 },
 }
@@ -87,12 +73,11 @@ local skipCases = {
         before = true, log = "reference bounds unavailable or invalid" },
 }
 
-local function runCase(case, menuIndex, attemptsWrite)
-    local method = methods[menuIndex]
+local function runCase(case, attemptsWrite)
     local module = case.module or "library"
     local tool = "loupe"
     local inTask, inGate, task, pending, immediate
-    local sleeps, resets, metadataAfterReads = 0, 0, 0
+    local sleeps, metadataAfterReads = 0, 0
     local switches, tools, targetReads, reads, writes, gates = 0, 0, 0, 0, 0, 0
     local width = case.width or (case.portrait and 4000 or 6000)
     local height = case.height or (case.portrait and 6000 or 4000)
@@ -118,7 +103,6 @@ local function runCase(case, menuIndex, attemptsWrite)
         expected = { 0.25, 0.265625, 0.5, 0.734375 }
     end
     for index, key in ipairs(fields) do expectedBounds[key] = expected[index] end
-    local deferred = {}
     if case.angle == false then settings.CropAngle = nil end
     local logs = {}
 
@@ -164,6 +148,7 @@ local function runCase(case, menuIndex, attemptsWrite)
                 count = count + 1
             end
             assert(count == 4)
+            if case.failApply then error("mock apply error", 0) end
             pending = values
         end,
     }
@@ -184,10 +169,13 @@ local function runCase(case, menuIndex, attemptsWrite)
             gates = gates + 1
             if case.busyGate then error("mock busy gate", 0) end
             inGate = true
-            callback()
+            local ok, failure = pcall(callback)
             inGate = false
+            if not ok then error(failure, 0) end
             if case.rejectGate then error("mock rejected gate", 0) end
-            for key, value in pairs(pending or {}) do settings[key] = value end
+            if pending and not case.deferred then
+                for key, value in pairs(pending) do settings[key] = value end
+            end
             return "executed"
         end,
     }
@@ -220,24 +208,6 @@ local function runCase(case, menuIndex, attemptsWrite)
                 assert(inTask and module == "develop")
                 return tool
             end,
-            resetCrop = function()
-                assert(inTask and not inGate and module == "develop" and tool == "crop" and reads == 2)
-                assert(menuIndex == 4 and writes == 0 and resets == 0)
-                resets = resets + 1
-                if case.failReset then error("mock reset error", 0) end
-                settings.CropLeft, settings.CropTop, settings.CropRight, settings.CropBottom = 0, 0, 1, 1
-                if case.closeAfterReset then tool = "loupe" end
-            end,
-            setValue = function(key, value)
-                assert(inTask and not inGate and module == "develop" and tool == "crop" and reads == 2)
-                assert(resets == (menuIndex == 4 and 1 or 0))
-                writes = writes + 1
-                assert(key == fields[writes] and math.abs(value - expectedBounds[key]) < 1e-9)
-                if case.failA and writes == 2 then error("mock setValue error", 0) end
-                local destination = case.deferred and deferred or settings
-                destination[key] = value
-                if case.closeAfterEdge then tool = "loupe" end
-            end,
         },
         LrLogger = function(name)
             assert(name == "ClaspLR")
@@ -251,7 +221,9 @@ local function runCase(case, menuIndex, attemptsWrite)
                 assert(inTask and not inGate and reads == 3 and sleeps == 0 and seconds == 0.25)
                 sleeps = sleeps + 1
                 immediate = { settings.CropLeft, settings.CropTop, settings.CropRight, settings.CropBottom }
-                for key, value in pairs(deferred) do settings[key] = value end
+                if case.deferred then
+                    for key, value in pairs(pending) do settings[key] = value end
+                end
             end,
             pcall = function(callback, ...)
                 assert(inTask)
@@ -274,7 +246,7 @@ local function runCase(case, menuIndex, attemptsWrite)
         assert(path == "CropBounds.lua" or path == "CropFourByFiveTask.lua")
         return loadPluginFile(path)
     end)
-    loadPluginFile(menus[menuIndex].file)
+    loadPluginFile(menus[1].file)
     assert(task and #logs == 1 and targetReads == 0)
     inTask = true
     local ok, failure = pcall(task)
@@ -285,16 +257,14 @@ local function runCase(case, menuIndex, attemptsWrite)
         assert(ok, tostring(failure))
     end
 
-    local prefix = "ClaspLR [" .. method .. "]: "
+    local prefix = "ClaspLR [B applyDevelopSettings]: "
     assert(logs[1] == prefix .. "Crop 4:5 menu invoked")
     for _, message in ipairs(logs) do assert(message:sub(1, #prefix) == prefix) end
     local expectedSwitches = attemptsWrite and case.module ~= "develop" and 1 or 0
     assert(switches == (case.switches or expectedSwitches))
     assert(tools == (attemptsWrite and 1 or case.tool or 0))
     assert(gates == (case.gate or 0) and writes == (case.writes or 0))
-    assert(resets == (case.resets or 0))
-    local completedWrite = menuIndex == 1 or menuIndex == 3
-    completedWrite = completedWrite and writes == 1 and not case.rejectGate or writes == 4
+    local completedWrite = writes == 1 and not case.rejectGate and not case.failApply
     assert(metadataAfterReads == (completedWrite and 1 or 0))
     local log = table.concat(logs, "\n")
     if case.axes then
@@ -331,22 +301,21 @@ local function runCase(case, menuIndex, attemptsWrite)
         local delayed = formatBounds(case.failDelayed, settings.CropLeft, settings.CropTop,
             settings.CropRight, settings.CropBottom)
         assert(log:find("After 0.25 s delay: " .. delayed, after + 1, true), log)
-        if case.resets then
-            assert(log:sub(calculated, after):find("Resetting crop angle and frame", 1, true), log)
+        if case.deferred then
+            for index, value in ipairs(reference) do assert(immediate[index] == value) end
+            for index, key in ipairs(fields) do assert(math.abs(settings[key] - expected[index]) < 1e-9) end
         end
     else
         assert(sleeps == 0 and not log:find("After write", 1, true) and not log:find("After 0.25 s delay", 1, true), log)
         assert(not log:find("Calculated normalized bounds", 1, true), log)
         if case.before then assert(reads == 2 and log:find("Before write:", 1, true), log) end
     end
-    print("PASS: " .. method .. " / " .. case[1])
+    print("PASS: B applyDevelopSettings / " .. case[1])
 end
 
 for _, case in ipairs(writeCases) do
-    runCase(case, case.menu or 1, true)
+    runCase(case, true)
 end
-for _, menuIndex in ipairs({ 2, 3, 4 }) do
-    for _, case in ipairs(skipCases) do
-        runCase(case, menuIndex, false)
-    end
+for _, case in ipairs(skipCases) do
+    runCase(case, false)
 end

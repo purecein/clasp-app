@@ -33,3 +33,6 @@
 ## 추가: L2-6 회전 사진 좌표계 (0.2.4)
 - 결함: 세로(회전) 사진에서 16:9처럼 잡힘. 원인 추정: Crop 경계가 회전 전 좌표계
 - 단위 PASS(Claude 재실행 87 PASS / 0 FAIL). orientation 코드 대응은 [미확인] 가정 → 실기 로그로 확인 필요
+
+## 추가: L2-7 정리 (0.2.5)
+- 메뉴는 `파일 › 플러그인 추가 기능 › 크롭 4:5` 하나, 쓰기는 B 한 곳(CropFourByFiveTask.lua applyDevelopSettings). setValue·resetCrop 사용 없음(Claude grep). Claude 재실행 QA 53 PASS / 0 FAIL
