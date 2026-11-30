@@ -14,6 +14,7 @@ struct MenuBarContent: View {
     let accessibility: AccessibilityPermission
     let keypad: KeypadInputModel
     let coordinator: Coordinator
+    let onQuit: () -> Void
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -103,7 +104,7 @@ struct MenuBarContent: View {
 
         Button("Clasp 종료") {
             Logger.ui.info("종료")
-            NSApp.terminate(nil)
+            onQuit()
         }
         .keyboardShortcut("q")
     }

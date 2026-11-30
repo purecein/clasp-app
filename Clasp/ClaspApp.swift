@@ -5,12 +5,40 @@
 
 import AppKit
 import ClaspDevice
+import Darwin
+import Dispatch
 import OSLog
 import SwiftUI
 
 /// 종료 시 24키 LED를 끄기 위해(D6) 종료를 잠시 미룬다. willTerminate 뒤에는 비동기 쓰기가 끝나기 전에 프로세스가 끝난다.
 @MainActor
 final class ClaspAppDelegate: NSObject, NSApplicationDelegate {
+    private var signalSources: [DispatchSourceSignal] = []
+    private var terminationInProgress = false
+    private var waitingForAppKit = false
+    private var terminationApproved = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        for number in [SIGTERM, SIGINT] {
+            // 기본 종료를 막고 신호 처리는 메인 큐에서 비동기로 시작한다.
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    Logger.ui.info("종료 신호 \(number, privacy: .public)")
+                    self?.requestTermination(NSApp)
+                }
+            }
+            signalSources.append(source)
+            source.activate()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        signalSources.forEach { $0.cancel() }
+        signalSources.removeAll()
+    }
+
     /// Dock 아이콘 클릭(설정 창이 열려 .regular인 동안만 있다): 최소화된 설정 창을 다시 보인다.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if let window = SettingsModel.current?.window {
@@ -23,30 +51,47 @@ final class ClaspAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if terminationApproved { return .terminateNow }
+        waitingForAppKit = true
+        requestTermination(sender)
+        return .terminateLater
+    }
+
+    /// 메뉴와 신호는 소등 뒤 NSApp.terminate를 호출해 메인 큐에서 모달 종료 대기를 시작하지 않는다.
+    func requestTermination(_ sender: NSApplication) {
+        guard !terminationInProgress, !terminationApproved else { return }
+        terminationInProgress = true
+        Task { self.confirmAndTurnOff(sender) }
+    }
+
+    private func confirmAndTurnOff(_ sender: NSApplication) {
         // Q4: 설정 창에 저장하지 않은 변경이 있으면 종료 전에 묻는다. 취소·저장 실패면 종료하지 않는다.
         if let settings = SettingsModel.current, settings.hasChanges, settings.window != nil {
             settings.confirmTermination { leave in
-                guard leave else {
-                    sender.reply(toApplicationShouldTerminate: false)
-                    return
-                }
-                Self.continueTermination(sender)
+                if leave { self.turnOffAndTerminate(sender) }
+                else { self.finishTermination(sender, approved: false) }
             }
-            return .terminateLater
+        } else {
+            turnOffAndTerminate(sender)
         }
-        guard let model = KeypadInputModel.current else { return .terminateNow }
-        let wait = model.beginTermination { sender.reply(toApplicationShouldTerminate: true) }
-        return wait ? .terminateLater : .terminateNow
     }
 
-    /// 기존 종료 흐름(24키 LED 끄기 → shutdown)
-    private static func continueTermination(_ sender: NSApplication) {
+    private func turnOffAndTerminate(_ sender: NSApplication) {
         guard let model = KeypadInputModel.current else {
-            sender.reply(toApplicationShouldTerminate: true)
+            finishTermination(sender, approved: true)
             return
         }
-        if !model.beginTermination(completion: { sender.reply(toApplicationShouldTerminate: true) }) {
-            sender.reply(toApplicationShouldTerminate: true)
+        model.beginTermination { self.finishTermination(sender, approved: true) }
+    }
+
+    private func finishTermination(_ sender: NSApplication, approved: Bool) {
+        terminationInProgress = false
+        terminationApproved = approved
+        if waitingForAppKit {
+            waitingForAppKit = false
+            sender.reply(toApplicationShouldTerminate: approved)
+        } else if approved {
+            sender.terminate(nil)
         }
     }
 }
@@ -75,7 +120,9 @@ struct ClaspApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator)
+            MenuBarContent(accessibility: accessibility, keypad: keypad, coordinator: keypad.coordinator) {
+                appDelegate.requestTermination(NSApp)
+            }
         } label: {
             let icon = MenuBarStatus.icon(keypad.menuBarInput)
             Label(icon.accessibilityLabel, systemImage: icon.symbolName)

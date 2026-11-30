@@ -2185,3 +2185,4 @@ bfe201c
 - AC-Q3 끄기 결과(성공 키 수/실패 키)를 led 로그(notice, .public)로 남김
 - AC-Q4 SIGKILL(Xcode 정지 포함)·강제 종료는 처리할 수 없음을 보고서에 명시. Save 금지(D4), 직렬 큐·에코(6.6) 유지
 - AC-Q5 단위 테스트(가능한 범위), 전체 테스트 통과, Release 빌드, Swift 경고 없음
+- Z-3 결과(Codex): 정상 종료 경로 공통화(메뉴·⌘Q·종료 확인·로그아웃 등·SIGTERM/SIGINT), 진행 동작·미리보기·재동기화 취소 후 같은 직렬 큐에서 24키 소등·에코/재시도 대기, 한도 30초(요청당 300ms × 최악 횟수 근거, docs/reports/Z-Z-3.md), 결과 led notice. SIGKILL·Xcode 정지·강제 종료는 불가. Claude 테스트 295 통과, Release 빌드 성공, 경고 0. 사용자 확인 대기

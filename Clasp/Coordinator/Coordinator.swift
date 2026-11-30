@@ -203,9 +203,9 @@ final class Coordinator {
     func beginTermination() {
         terminating = true
         keyActions.cancelAll()
+        ledSync.beginTermination()
     }
 
-    func turnOffForTermination() async { await ledSync.turnOffForTermination() }
     func shutdown() {
         beginTermination()
         appMonitor.stop()

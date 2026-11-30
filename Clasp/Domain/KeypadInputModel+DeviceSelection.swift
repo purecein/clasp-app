@@ -22,6 +22,7 @@ extension KeypadInputModel {
     /// 채널 처리: 활성 드라이버가 같은 인터페이스를 이미 열고 있으면(IOHIDDevice의 입력 콜백이 하나뿐이라 두 번 열면 서로 덮어쓴다)
     /// 그 채널로 요청을 한 번 더 보낸다. 그 외에는 임시 채널을 열어 요청 한 건을 보내고 곧바로 닫는다.
     func checkResponse(of device: PhysicalDevice, driverID: String) async -> SayoDevice6x4F.ResponseCheck {
+        guard !isTerminating else { return .busy }
         guard driverID == SayoDevice6x4F.driverID else { return .noResponse }
         guard let vendor = device.vendorInterface, let interface = catalog.interface(handle: vendor.handle) else {
             Logger.device.warning("응답 확인: 벤더 정의 인터페이스가 없어 요청을 보내지 않음")
@@ -39,7 +40,7 @@ extension KeypadInputModel {
     /// Coordinator의 LED 바인딩을 새 장치 것으로 → DeviceCatalog match 교체(EventSuppressor 대상 ID도 새 장치로) →
     /// 새 장치 연결(6.5) → 연결되면 전체 LED 동기화(일시 정지 중이면 끈 채, Q3).
     func useDevice(_ device: PhysicalDevice, driverID: String) async -> DeviceUseResult {
-        guard !isShutDown else { return .failed("앱을 종료하는 중입니다") }
+        guard !isTerminating else { return .failed("앱을 종료하는 중입니다") }
         guard !deviceSwitching else { return .failed("장치를 전환하는 중입니다") }
         deviceSwitching = true
         defer { deviceSwitching = false }
@@ -66,6 +67,7 @@ extension KeypadInputModel {
                 old.onKeyEvent = nil  // 전환하는 동안 이전 장치의 키가 새 장치의 바인딩으로 실행되지 않게
                 if old.state == .ready { await coordinator.turnOffAndDetachForSwitch() }
             }
+            guard !isTerminating else { return .failed("앱을 종료하는 중입니다") }
             dropDriver(reason: "장치 전환")
             coordinator.activateActiveDeviceBindings()
             if let match = coordinator.activeDevice?.match {

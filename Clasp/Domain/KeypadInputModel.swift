@@ -99,7 +99,9 @@ final class KeypadInputModel {
     /// 키 이벤트 처리, LED 동기화, 설정 파일, 일시 정지(P6a)
     let coordinator = Coordinator()
     @ObservationIgnored private var connectCount = 0
-    @ObservationIgnored var isShutDown = false
+    @ObservationIgnored private var isShutDown = false
+    @ObservationIgnored private(set) var isTerminating = false
+    @ObservationIgnored private var connectionTask: Task<Void, Never>?
     @ObservationIgnored private var observations: [Task<Void, Never>] = []
     @ObservationIgnored private var terminateObserver: (any NSObjectProtocol)?
     /// 마지막으로 이벤트 탭 생성을 시도했을 때의 권한 상태(TapRetryPolicy: 권한 상태가 달라졌을 때만 다시 시도한다)
@@ -108,9 +110,8 @@ final class KeypadInputModel {
 
     /// applicationShouldTerminate에서 종료 처리를 걸기 위한 접근점(P6 Coordinator로 대체).
     static weak var current: KeypadInputModel?
-    /// 종료 때 24키 끄기를 기다리는 최대 시간. 쓰기 1건은 응답 17~58ms(재시도 시 최대 약 0.6초)라
-    /// 24건은 보통 1.5초 안쪽이다. 장치가 응답하지 않아도 앱이 멈춰 있지 않도록 3초로 자른다.
-    static let terminationLEDTimeout: Duration = .seconds(3)
+    /// 키별 읽기 1회와 쓰기·에코 최대 2회(각 300ms × 24키 = 최대 21.6초)에 채널과 큐 대기 여유를 더한다.
+    static let terminationLEDTimeout: Duration = .seconds(30)
 
     init() {
         transport = HIDTransport()
@@ -394,26 +395,31 @@ final class KeypadInputModel {
         if let driver, driver.interfaceHandle != vendor?.handle {
             Logger.device.info("선택 장치 인터페이스가 바뀌거나 해제됨: 드라이버 연결 종료")
             coordinator.deviceGone()  // 장치 해제: 쓰지 않음. ledState 무효화는 disconnect가 한다(6.4)
+            connectionTask?.cancel()
+            connectionTask = nil
             driver.disconnect()
             self.driver = nil
         }
-        guard driver == nil, !isShutDown, let vendor, let interface = catalog.interface(handle: vendor.handle),
+        guard driver == nil, !isTerminating,
+              let vendor, let interface = catalog.interface(handle: vendor.handle),
               coordinator.activeDevice?.driver == SayoDevice6x4F.driverID
         else { return }
         let driver = SayoDevice6x4F(transport: transport, interface: interface)
         driver.onChange = { [weak self] in self?.refresh() }
         driver.onKeyEvent = { [weak self] event in self?.coordinator.handleKey(event) }
         self.driver = driver
-        Task {
+        connectionTask = Task { [weak self] in
+            guard !Task.isCancelled, self?.driver === driver else { return }
             await driver.connect()
+            guard let self, self.driver === driver else { return }
+            connectionTask = nil
             refresh()
-            // 연결(재연결 포함): ledState는 비어 있고(읽은 프레임은 쓰기 바탕으로만 보관, 6.5) 전체 동기화에서 24키를 모두 쓴다(6.4).
-            if driver.state == .ready, self.driver === driver, !isShutDown {
-                connectCount += 1
-                coordinator.deviceReady(driver, reason: connectCount == 1 ? "Clasp 시작 후 첫 연결" : "장치 연결(재연결)")
-            }
+            guard !isTerminating, driver.state == .ready else { return }
+            // 연결(재연결 포함): ledState가 비어 있으므로 전체 동기화에서 24키를 모두 쓴다(6.4).
+            connectCount += 1
+            coordinator.deviceReady(driver, reason: connectCount == 1 ? "Clasp 시작 후 첫 연결" : "장치 연결(재연결)")
 #if DEBUG
-            if driver.state == .ready, ProcessInfo.processInfo.arguments.contains("-ClaspCaptureP3") {
+            if ProcessInfo.processInfo.arguments.contains("-ClaspCaptureP3") {
                 await captureSequence(driver, withLEDWrite: true)
             }
 #endif
@@ -516,33 +522,54 @@ final class KeypadInputModel {
         }
     }
 
-    /// applicationShouldTerminate에서 호출한다. 24키 끄기가 필요하면 true를 돌려주고(.terminateLater),
-    /// 끄기가 끝나거나 제한 시간이 지나면 shutdown 후 completion을 한 번만 부른다. 장치가 준비되지 않았으면 false(바로 종료).
-    func beginTermination(completion: @escaping @MainActor () -> Void) -> Bool {
+    /// 종료 확정 후 새 동작을 막고, 연결과 전체 소등 또는 제한 시간까지 AppKit 응답을 미룬다.
+    func beginTermination(completion: @escaping @MainActor () -> Void) {
+        guard !isTerminating else { return }
+        isTerminating = true
         coordinator.beginTermination()
-        guard let driver, driver.state == .ready else { return false }
+        let target = driver
+        target?.prepareForTermination()
+        let opening = target?.hasOpenChannel == false ? connectionTask : nil
+        let deadline = ContinuousClock.now + Self.terminationLEDTimeout
+        let keys = 0..<(target?.keyCount ?? 0)
+        var remaining = Set(keys)
         var finished = false
-        let finish: @MainActor () -> Void = { [weak self] in
+
+        let finish: @MainActor (Bool) -> Void = { [weak self] timedOut in
             guard !finished else { return }
             finished = true
+            let outcome = timedOut ? "제한 시간 초과" : (target == nil ? "대상 장치 없음" : "완료")
+            Logger.led.notice("종료 소등(\(outcome, privacy: .public)): 성공 \(keys.count - remaining.count, privacy: .public)/\(keys.count, privacy: .public)개 실패 키 \(remaining.sorted(), privacy: .public)")
             self?.shutdown()
             completion()
         }
-        Task { [coordinator] in
-            await coordinator.turnOffForTermination()
-            finish()
+
+        let blackout = Task {
+            // 아직 열기 작업이 시작하지 않았으면 기다린다. 열린 채널은 초기화 중에도 큐에 올릴 수 있다.
+            await opening?.value
+            guard !Task.isCancelled else { return }
+            await target?.turnOffForTermination { key in _ = remaining.remove(key) }
+        }
+        let watchdog = Task {
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            blackout.cancel()
+            finish(true)
         }
         Task {
-            try? await Task.sleep(for: Self.terminationLEDTimeout)
-            if !finished { Logger.led.warning("종료: 끄기 제한 시간 초과, 그대로 종료") }
-            finish()
+            await blackout.value
+            watchdog.cancel()
+            finish(false)
         }
-        return true
     }
 
     private func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
+        isTerminating = true
+        connectionTask?.cancel()
+        connectionTask = nil
+        observations.forEach { $0.cancel() }
+        observations.removeAll()
         coordinator.shutdown()
         suppressor.stop()
         driver?.disconnect()

@@ -91,6 +91,7 @@ final class LEDSynchronizer {
     }
 
     func requestAll(reason: String, force: Bool = false) {
+        guard !terminating else { return }
         pendingAll = true
         if force { pendingForce = true }
         Logger.led.info("동기화 요청(전체): \(reason, privacy: .public)")
@@ -247,21 +248,9 @@ final class LEDSynchronizer {
         Logger.led.info("장치 전환: 끄기 끝 실패 \(failed, privacy: .public)개")
     }
 
-    /// 종료 시 24키 끔(D6, Save 없음). 쓰기 루프를 멈추고 끝나길 기다린 뒤, 24키 모두에 000000을 쓴다.
-    func turnOffForTermination() async {
+    /// 종료 소등 전에 미리보기와 재동기화 요청을 버린다. 처리 중인 HID 요청은 직렬 큐에서 마무리한다.
+    func beginTermination() {
         terminating = true
-        dropPreview()  // 24키 끄기가 미리보기 색도 끈다(겹쳐 쓰지 않음)
-        await loopTask?.value
-        guard let driver, driver.state == .ready else { return }
-        let keys = Array(0..<keyCount)  // D6: ledState와 관계없이 24키 모두 쓴다
-        Logger.led.info("종료: 24키 끔, 쓸 키 \(keys.count, privacy: .public)개")
-        var failed = 0
-        for key in keys {
-            do { try await driver.setLED(keyID: key, color: .off) } catch {
-                failed += 1
-                Logger.led.error("종료 끄기 실패 keyID=\(key, privacy: .public): \(String(describing: error), privacy: .public)")
-            }
-        }
-        Logger.led.info("종료: 끄기 끝 실패 \(failed, privacy: .public)개")
+        detach()
     }
 }

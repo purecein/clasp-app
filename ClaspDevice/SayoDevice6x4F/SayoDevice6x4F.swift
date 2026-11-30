@@ -55,6 +55,7 @@ public final class SayoDevice6x4F: KeypadDevice {
     private let transport: HIDTransport
     private let interface: HIDInterface
     private var channel: HIDChannel?
+    private var terminating = false
     private var inputParser = InputParser()
     /// 마지막으로 읽거나 쓴 LED 프레임(키별). LED 쓰기의 바탕(6.5).
     private var ledFrames: [Int: ConfigResponse] = [:]
@@ -109,45 +110,40 @@ public final class SayoDevice6x4F: KeypadDevice {
         // 요청에 대응되지 않은 프레임만 온다(키 리포트, 주기 리포트). 응답 대기 중에 눌린 키도 여기로 온다.
         opened.onUnsolicited = { [weak self] frame in self?.handleUnsolicited(frame) }
 
-        // 응답 확인(F11, D11): 제품명 읽기 요청을 선택 장치에만 보낸다.
+        // 제품 확인과 초기 프레임 읽기를 한 직렬 블록에서 마친다. 종료 소등은 이 블록 뒤에 대기할 수 있다.
         let name = Self.expectedProductName
         do {
-            let response = try await opened.serial { io in
-                try await io.request(FrameCodec.productNameRequest, expecting: ResponseMatch.productName(name))
-            }
-            guard channel === opened else { return }
-            #if DEBUG
-            productNameResponse = response
-            #endif
-            Logger.device.info("응답 확인됨(제품명 \(name, privacy: .public)) 응답 \(hexString(response), privacy: .public)")
-        } catch {
-            guard channel === opened else { return }
-            Logger.device.warning("응답 확인 실패(제품명 요청): \(String(describing: error), privacy: .public)")
-            state = .noResponse
-            return
-        }
-
-        // 24키 LED 프레임 읽기(6.5). 읽은 프레임은 LED 쓰기의 바탕으로 보관한다.
-        do {
             try await opened.serial { io in
+                let response = try await io.request(FrameCodec.productNameRequest, expecting: ResponseMatch.productName(name))
+                guard channel === opened else { return }
+                #if DEBUG
+                productNameResponse = response
+                #endif
+                Logger.device.info("응답 확인됨(제품명 \(name, privacy: .public)) 응답 \(hexString(response), privacy: .public)")
+
+                // 6.5: LED 쓰기 바탕을 읽어 둔다. 종료 중에는 소등에 필요한 키만 쓰기 직전에 읽는다.
                 for key in 0..<keyCount {
+                    guard !terminating else { break }
                     do {
                         let response = try await readLED(key, io)
+                        guard channel === opened else { return }
                         ledFrames[key] = response
                     } catch HIDError.closed {
-                        throw HIDError.closed
+                        return
                     } catch {
                         ledReadFailures += 1
                         Logger.led.error("LED 프레임 읽기 실패 keyID=\(key, privacy: .public): \(String(describing: error), privacy: .public)")
                     }
                 }
+                guard channel === opened else { return }
+                state = .ready
+                Logger.device.info("연결 완료 LED 읽음 \(self.ledFrames.count, privacy: .public)/\(self.keyCount, privacy: .public) 실패 \(self.ledReadFailures, privacy: .public) \(self.channelStats, privacy: .public)")
             }
         } catch {
-            return  // 읽는 도중 채널이 닫힘(해제)
+            guard channel === opened else { return }
+            Logger.device.warning("응답 확인 실패(제품명 요청): \(String(describing: error), privacy: .public)")
+            state = .noResponse
         }
-        guard channel === opened else { return }
-        state = .ready
-        Logger.device.info("연결 완료 LED 읽음 \(self.ledFrames.count, privacy: .public)/\(self.keyCount, privacy: .public) 실패 \(self.ledReadFailures, privacy: .public) \(self.channelStats, privacy: .public)")
     }
 
     /// 장치 선택 화면의 응답 확인(D11, F11) 결과.
@@ -250,40 +246,81 @@ public final class SayoDevice6x4F: KeypadDevice {
     /// LED 한 키 쓰기(색 + 효과 F17, P7f). 보관 프레임(없으면 읽기) → RGB+효과 패치 → 체크섬 → 쓰기 → 에코 확인(1회 재시도, 6.6).
     /// 한 직렬 블록(직렬 큐 하나)에서 읽기-수정-쓰기 전체를 한다. Save 없음(D4). 대상 외 바이트·[23] 상위 등은 읽은 값 그대로(F6).
     public func setLED(keyID: Int, color: RGB, effect: DeviceLEDEffect) async throws {
-        guard let channel, state == .ready else { throw KeypadDeviceError.notReady }
+        guard let channel, state == .ready, !terminating else { throw KeypadDeviceError.notReady }
         guard (0..<keyCount).contains(keyID) else { throw KeypadDeviceError.invalidKeyID(keyID) }
-        do {
-            try await channel.serial { io in
-                guard self.channel === channel else { throw KeypadDeviceError.notReady }
-                do {
-                    // 보관 프레임(없으면 읽기) → 패치 → 쓰기 → 에코 확인.
-                    let base: ConfigResponse
-                    if let stored = ledFrames[keyID] {
-                        base = stored
-                    } else {
-                        base = try await readLED(keyID, io)
-                    }
-                    let patched = try FrameCodec.patchLEDAndEffect(base, red: color.red, green: color.green, blue: color.blue, effect: effect)
-                    do {
-                        try await writeWithEcho(patched, io)
-                    } catch {
-                        guard self.channel === channel else { throw KeypadDeviceError.notReady }
-                        // 장치에 반영됐는지 알 수 없으므로 보관 프레임을 버려 다음 쓰기 때 다시 읽는다.
-                        ledFrames[keyID] = nil
-                        ledState[keyID] = nil
-                        throw error
-                    }
-                    guard self.channel === channel else { throw KeypadDeviceError.notReady }
-                    ledFrames[keyID] = try FrameCodec.parseConfigResponse(patched)
-                    ledState[keyID] = LEDState(color: color, effect: effect)
-                    writeWarnings.recordSuccess(keyID: keyID)
-                } catch HIDError.timeout {
-                    guard self.channel === channel else { throw KeypadDeviceError.notReady }
-                    writeWarnings.recordEchoFailure(keyID: keyID)
-                    Logger.led.error("LED 쓰기 에코 없음(재시도 후) keyID=\(keyID, privacy: .public)")
-                    throw KeypadDeviceError.echoMissing
-                }
+        try await channel.serial { io in
+            guard !terminating else { throw KeypadDeviceError.notReady }
+            try await writeLED(keyID, state: LEDState(color: color, effect: effect), on: channel, io)
+        }
+    }
+
+    /// 기존 요청이 끝난 뒤 초기 읽기와 일반 LED 쓰기의 후속 요청을 막는다.
+    public func prepareForTermination() {
+        terminating = true
+    }
+
+    /// 연결 확인 뒤 한 직렬 블록에서 모든 키를 끈다. 각 키의 에코 성공은 즉시 전달한다.
+    public func turnOffForTermination(onConfirmed: (Int) -> Void) async {
+        guard terminating, let channel else {
+            Logger.led.warning("종료 소등: 열린 HID 채널 없음")
+            return
+        }
+        // serial은 호출부가 던지지 않아도 throws 인터페이스를 사용한다.
+        try? await channel.serial { io in
+            guard self.channel === channel, state == .ready else {
+                Logger.led.warning("종료 소등: 확인된 HID 채널 없음")
+                return
             }
+            await Self.writeTerminationLEDs(keyCount: keyCount, onConfirmed: onConfirmed) { key, state in
+                try await writeLED(key, state: state, on: channel, io)
+            }
+        }
+    }
+
+    static func writeTerminationLEDs(
+        keyCount: Int, onConfirmed: (Int) -> Void, write: (Int, LEDState) async throws -> Void
+    ) async {
+        for key in 0..<keyCount {
+            guard !Task.isCancelled else { break }
+            do {
+                try await write(key, .off)
+                onConfirmed(key)
+            } catch {
+                Logger.led.error("종료 끄기 실패 keyID=\(key, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
+        }
+    }
+
+    /// serial 블록 안에서 한 키의 읽기, 패치, 쓰기, 에코 확인을 마친다.
+    private func writeLED(_ keyID: Int, state: LEDState, on channel: HIDChannel, _ io: HIDChannel.Exchange) async throws {
+        guard self.channel === channel else { throw KeypadDeviceError.notReady }
+        do {
+            let base: ConfigResponse
+            if let stored = ledFrames[keyID] {
+                base = stored
+            } else {
+                base = try await readLED(keyID, io)
+            }
+            let color = state.color
+            let patched = try FrameCodec.patchLEDAndEffect(base, red: color.red, green: color.green, blue: color.blue, effect: state.effect)
+            do {
+                try await writeWithEcho(patched, io)
+            } catch {
+                guard self.channel === channel else { throw KeypadDeviceError.notReady }
+                // 반영 여부가 불명확하므로 다음 쓰기 전에 다시 읽는다.
+                ledFrames[keyID] = nil
+                ledState[keyID] = nil
+                throw error
+            }
+            guard self.channel === channel else { throw KeypadDeviceError.notReady }
+            ledFrames[keyID] = try FrameCodec.parseConfigResponse(patched)
+            ledState[keyID] = state
+            writeWarnings.recordSuccess(keyID: keyID)
+        } catch HIDError.timeout {
+            guard self.channel === channel else { throw KeypadDeviceError.notReady }
+            writeWarnings.recordEchoFailure(keyID: keyID)
+            Logger.led.error("LED 쓰기 에코 없음(재시도 후) keyID=\(keyID, privacy: .public)")
+            throw KeypadDeviceError.echoMissing
         } catch let error as FrameError {
             throw KeypadDeviceError.invalidResponse(error)
         } catch let error as HIDError {
@@ -301,10 +338,11 @@ public final class SayoDevice6x4F: KeypadDevice {
 
     /// LED 프레임 한 키 읽기(섹션 0x11, 읽기만. 쓰기·Save 없음, 6.6 직렬 큐). 진단용. 보관 프레임(ledFrames)은 바꾸지 않는다.
     public func readLEDFrame(keyID: Int) async throws -> ConfigResponse {
-        guard let channel, state == .ready else { throw KeypadDeviceError.notReady }
+        guard let channel, state == .ready, !terminating else { throw KeypadDeviceError.notReady }
         guard (0..<keyCount).contains(keyID) else { throw KeypadDeviceError.invalidKeyID(keyID) }
         return try await channel.serial { io in
-            try await readLED(keyID, io)
+            guard !terminating else { throw KeypadDeviceError.notReady }
+            return try await readLED(keyID, io)
         }
     }
 
