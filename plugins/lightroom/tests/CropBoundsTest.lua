@@ -8,8 +8,13 @@ end
 
 local fullImage = { left = 0, top = 0, right = 1, bottom = 1 }
 
-local function checkBounds(width, height, expectedRatio, reference)
-    local bounds = assert(calculateBounds(width, height, reference))
+local function checkBounds(width, height, expectedRatio, reference, swapAxes)
+    local bounds, displayRatio = calculateBounds(width, height, reference, swapAxes)
+    assert(bounds)
+    assertNear(displayRatio, expectedRatio)
+    if swapAxes then
+        width, height, expectedRatio = height, width, 1 / expectedRatio
+    end
     reference = reference or fullImage
     local cropWidth = bounds.right - bounds.left
     local cropHeight = bounds.bottom - bounds.top
@@ -46,6 +51,25 @@ for _, case in ipairs(cases) do
     local width, height, ratio, reference = case[2], case[3], case[4], case[5]
     local bounds = checkBounds(width, height, ratio, reference)
     local repeated = assert(calculateBounds(width, height, bounds))
+    for edge, value in pairs(bounds) do assert(repeated[edge] == value) end
+    print("PASS: " .. case[1])
+end
+
+local rotated = checkBounds(6336, 9504, 4 / 5, fullImage, true)
+assertNear(rotated.left, 1 / 12)
+assertNear(rotated.right, 11 / 12)
+assert(rotated.top == 0 and rotated.bottom == 1)
+print("PASS: rotated 6336x9504 portrait trims original left and right")
+
+local rotatedCrops = {
+    { "rotated portrait border crop", 4 / 5, { left = 0, top = 0.25, right = 0.75, bottom = 0.875 } },
+    { "rotated landscape border crop", 5 / 4, { left = 0.75, top = 0, right = 1, bottom = 0.875 } },
+    { "rotated square crop uses display portrait ratio", 4 / 5,
+        { left = 0.25, top = 0.125, right = 0.75, bottom = 0.875 } },
+}
+for _, case in ipairs(rotatedCrops) do
+    local bounds = checkBounds(6336, 9504, case[2], case[3], true)
+    local repeated = assert(calculateBounds(6336, 9504, bounds, true))
     for edge, value in pairs(bounds) do assert(repeated[edge] == value) end
     print("PASS: " .. case[1])
 end

@@ -9,8 +9,8 @@ end
 local fullImage = { left = 0, top = 0, right = 1, bottom = 1 }
 local ratioTolerance = 1e-12
 
--- All bounds are fractions of the original image. A nil reference means no crop.
-return function(width, height, reference)
+-- Bounds are in the original image axes. Dimensions and the returned ratio use display axes.
+return function(width, height, reference, swapAxes)
     if not isPositiveFinite(width) or not isPositiveFinite(height) then
         return nil
     end
@@ -28,12 +28,17 @@ return function(width, height, reference)
     end
 
     local referenceWidth, referenceHeight = right - left, bottom - top
+    if swapAxes then
+        width, height = height, width
+    end
     local ratio = (referenceWidth * width) / (referenceHeight * height)
     if not isPositiveFinite(ratio) then
         return nil
     end
     -- Allow for rounding in the normalized spans of square and already fitted crops.
-    local targetRatio = ratio > 1 + ratioTolerance and 5 / 4 or 4 / 5
+    local displayRatio = swapAxes and 1 / ratio or ratio
+    local displayTarget = displayRatio > 1 + ratioTolerance and 5 / 4 or 4 / 5
+    local targetRatio = swapAxes and 1 / displayTarget or displayTarget
     if ratio > targetRatio + ratioTolerance then
         local inset = referenceWidth * (1 - targetRatio / ratio) / 2
         left, right = left + inset, right - inset
@@ -45,5 +50,5 @@ return function(width, height, reference)
         return nil
     end
 
-    return { left = left, top = top, right = right, bottom = bottom }
+    return { left = left, top = top, right = right, bottom = bottom }, displayTarget
 end

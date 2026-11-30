@@ -2109,3 +2109,4 @@ bfe201c
 - AC-O2 판단 근거는 SDK 문서에 있는 필드(getDevelopSettings `orientation`, getRawMetadata `dimensions`·`croppedDimensions` 등)만. `orientation` 값의 의미는 문서에 없으므로 원값을 로그에 남기고, 값→회전 대응은 [미확인] 가정으로 표시
 - AC-O3 쓰기 뒤 `croppedDimensions`를 읽어 실제 비율이 4:5(가로면 5:4)인지 로그에 "검증=일치/불일치"로 남긴다
 - AC-O4 계산 테스트에 회전 케이스 추가(사용자 로그 숫자 6336×9504, 회전 → 경계 left/right 쪽이 잘림). 기존 테스트 유지
+- L2-6 결과(Codex, 0.2.4): 축 교환 판단 = ① 기존 크롭이 있으면 croppedDimensions와 경계×dimensions 픽셀 대조 ② 판별 불가(크롭 없음 등)면 orientation 코드 [미확인] 가정(AD/BC/CB/DA = 축 교환, AB/BA/CD/DC = 유지). 원값·근거 로그, 쓰기 후 croppedDimensions로 검증=일치/불일치 로그. Claude 재실행 QA 87 PASS / 0 FAIL

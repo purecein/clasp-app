@@ -4,7 +4,7 @@ return {
     LrToolkitIdentifier = "net.ceinfactory.app.Clasp.lightroom",
     LrPluginName = "ClaspLR",
 
-    VERSION = { major = 0, minor = 2, revision = 3 },
+    VERSION = { major = 0, minor = 2, revision = 4 },
 
     LrExportMenuItems = {
         {

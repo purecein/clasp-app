@@ -29,3 +29,7 @@
 
 ## 추가: L2-5 기존 크롭 영역 기준 (0.2.3)
 - AC-R1~R4: 단위 PASS(Claude 재실행 76 PASS / 0 FAIL). 실기 NOT_VERIFIED
+
+## 추가: L2-6 회전 사진 좌표계 (0.2.4)
+- 결함: 세로(회전) 사진에서 16:9처럼 잡힘. 원인 추정: Crop 경계가 회전 전 좌표계
+- 단위 PASS(Claude 재실행 87 PASS / 0 FAIL). orientation 코드 대응은 [미확인] 가정 → 실기 로그로 확인 필요

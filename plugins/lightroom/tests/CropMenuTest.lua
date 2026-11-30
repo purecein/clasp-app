@@ -46,6 +46,31 @@ local writeCases = {
     { "A delayed readback error remains visible", menu = 2, writes = 4, failDelayed = true, error = "mock delayed readback error" },
     { "A preserves write error across readback failures", menu = 2, writes = 2, failA = true, failRead = true,
         failDelayed = true, error = "mock setValue error" },
+    { "default B applies assumed BC axes to full rotated portrait", uncropped = true, portrait = true,
+        width = 6336, height = 9504, orientation = "BC", axes = "orientation [미확인]",
+        rotated = true, verification = "croppedDimensions=6336x7920 expected=4:5 검증=일치", gate = 1, writes = 1 },
+    { "C applies assumed DA axes to full rotated portrait", menu = 4, uncropped = true, portrait = true,
+        width = 6336, height = 9504, orientation = "DA", axes = "orientation [미확인]",
+        rotated = true, verification = "croppedDimensions=6336x7920 expected=4:5 검증=일치", resets = 1, writes = 4 },
+    { "B recognizes swapped geometry with unknown orientation", portrait = true, orientation = "other",
+        customReference = { 0.1, 0.25, 0.8, 0.75 }, reportedBefore = { width = 2000, height = 4200 },
+        customExpected = { 29 / 120, 0.25, 79 / 120, 0.75 }, axes = "croppedDimensions", rotated = true,
+        verification = "croppedDimensions=2000x2500 expected=4:5 검증=일치", gate = 1, writes = 1 },
+    { "A uses direct geometry when it conflicts with orientation mapping", menu = 2, orientation = "BC",
+        customReference = { 0.1, 0.25, 0.8, 0.75 }, reportedBefore = { width = 4200, height = 2000 },
+        customExpected = { 29 / 120, 0.25, 79 / 120, 0.75 }, axes = "croppedDimensions",
+        reportedAfter = { width = 2501, height = 2000 },
+        verification = "croppedDimensions=2501x2000 expected=5:4 검증=일치", writes = 4 },
+    { "B falls back to assumed axes when both geometric predictions fit", portrait = true, orientation = "AD",
+        customReference = { 0, 0, 1, 0.9999 }, reportedBefore = { width = 4000, height = 6000 },
+        customExpected = { 1 / 12 + 1 / 24000, 0, 11 / 12 - 1 / 24000, 0.9999 },
+        axes = "orientation [미확인]", rotated = true, gate = 1, writes = 1 },
+    { "B verifies display ratio even when edges were accepted", uncropped = true, portrait = true,
+        orientation = "AB", axes = "orientation [미확인]", reportedAfter = { width = 5000, height = 4000 },
+        verification = "croppedDimensions=5000x4000 expected=4:5 검증=불일치", gate = 1, writes = 1 },
+    { "B reports unavailable verification when cropped dimensions raise", uncropped = true, orientation = "other",
+        axes = "unchanged axes [미확인]", metadataError = true,
+        verification = "croppedDimensions=unavailable expected=5:4 검증=미확인", gate = 1, writes = 1 },
 }
 local skipCases = {
     { "no selection", absent = true, log = "no selected photo" },
@@ -67,10 +92,10 @@ local function runCase(case, menuIndex, attemptsWrite)
     local module = case.module or "library"
     local tool = "loupe"
     local inTask, inGate, task, pending, immediate
-    local sleeps, resets = 0, 0
+    local sleeps, resets, metadataAfterReads = 0, 0, 0
     local switches, tools, targetReads, reads, writes, gates = 0, 0, 0, 0, 0, 0
     local width = case.width or (case.portrait and 4000 or 6000)
-    local height = case.portrait and 6000 or 4000
+    local height = case.height or (case.portrait and 6000 or 4000)
     local reference = { 0.1, 0.2, 0.8, 0.9 }
     local expected = case.portrait and { 0.1, 31 / 120, 0.8, 101 / 120 } or { 19 / 120, 0.2, 89 / 120, 0.9 }
     if case.uncropped then
@@ -80,7 +105,12 @@ local function runCase(case, menuIndex, attemptsWrite)
         reference = { 0.15, 0.25, 0.75, 0.75 }
         expected = reference
     end
-    local settings = { CropAngle = case.angle or 0 }
+    if case.rotated and case.uncropped then
+        expected = { 1 / 12, 0, 11 / 12, 1 }
+    end
+    reference = case.customReference or reference
+    expected = case.customExpected or expected
+    local settings = { CropAngle = case.angle or 0, orientation = case.orientation }
     local expectedBounds = {}
     for index, key in ipairs(fields) do settings[key] = reference[index] end
     if case.changedBounds then
@@ -97,6 +127,18 @@ local function runCase(case, menuIndex, attemptsWrite)
         getRawMetadata = function(_, key)
             assert(inTask)
             if key == "isVideo" then return case.video == true end
+            if key == "croppedDimensions" then
+                assert(not inGate)
+                if reads == 2 then return case.reportedBefore end
+                assert(reads == 4 and sleeps == 1)
+                metadataAfterReads = metadataAfterReads + 1
+                if case.metadataError then error("mock metadata error", 0) end
+                if case.reportedAfter then return case.reportedAfter end
+                local xSpan = settings.CropRight - settings.CropLeft
+                local ySpan = settings.CropBottom - settings.CropTop
+                if case.rotated then xSpan, ySpan = ySpan, xSpan end
+                return { width = math.floor(width * xSpan + 0.5), height = math.floor(height * ySpan + 0.5) }
+            end
             assert(key == "dimensions")
             return { width = width, height = height }
         end,
@@ -251,7 +293,17 @@ local function runCase(case, menuIndex, attemptsWrite)
     assert(tools == (attemptsWrite and 1 or case.tool or 0))
     assert(gates == (case.gate or 0) and writes == (case.writes or 0))
     assert(resets == (case.resets or 0))
+    local completedWrite = menuIndex == 1 or menuIndex == 3
+    completedWrite = completedWrite and writes == 1 and not case.rejectGate or writes == 4
+    assert(metadataAfterReads == (completedWrite and 1 or 0))
     local log = table.concat(logs, "\n")
+    if case.axes then
+        assert(log:find("orientation=" .. string.format("%q", case.orientation), 1, true), log)
+        assert(log:find("Crop axes: swap=" .. tostring(case.rotated == true) .. " source=" .. case.axes, 1, true), log)
+    end
+    if case.verification then
+        assert(log:find(case.verification, 1, true), log)
+    end
     if case.log then assert(logs[#logs]:find(case.log, 1, true), log) end
     if attemptsWrite or case.input then
         assert(log:find(string.format("Crop input: width=%g height=%g angle=0", width, height), 1, true), log)
@@ -264,6 +316,9 @@ local function runCase(case, menuIndex, attemptsWrite)
         end
         local normalized = "left=%.9f top=%.9f right=%.9f bottom=%.9f"
         local left, top, right, bottom = unpack(reference)
+        if case.rotated then
+            width, height = height, width
+        end
         local pixels = string.format(
             "left=%.6f top=%.6f right=%.6f bottom=%.6f width=%.6f height=%.6f",
             left * width, top * height, right * width, bottom * height, (right - left) * width, (bottom - top) * height

@@ -5,6 +5,12 @@ local LrLogger = import "LrLogger"
 local LrTasks = import "LrTasks"
 local calculateBounds = require "CropBounds.lua"
 local readbackDelay = 0.25
+local pixelTolerance = 1
+-- [미확인] The SDK lists orientation but does not define its string values.
+local orientationSwapsAxes = {
+    AB = false, BA = false, CD = false, DC = false,
+    AD = true, BC = true, CB = true, DA = true,
+}
 
 local function isTargetPhoto(catalog, photoId)
     local target = catalog:getTargetPhoto()
@@ -43,6 +49,80 @@ local function readBack(trace, photo, stage)
         trace(stage .. ": crop readback raised an SDK error")
     end
     return ok, settings
+end
+
+local function readCroppedDimensions(trace, photo, stage)
+    local ok, dimensions = LrTasks.pcall(function()
+        return photo:getRawMetadata("croppedDimensions")
+    end)
+    if not ok then
+        trace(stage .. ": croppedDimensions read raised an SDK error")
+        return nil
+    end
+    if type(dimensions) == "table" then
+        local width, height = dimensions.width, dimensions.height
+        if isFiniteNumber(width) and isFiniteNumber(height) and width > 0 and height > 0 then
+            return width, height
+        end
+    end
+    return nil
+end
+
+local function inferSwapFromCrop(trace, photo, width, height, reference)
+    if not isFiniteNumber(reference.left) or not isFiniteNumber(reference.right)
+        or not isFiniteNumber(reference.top) or not isFiniteNumber(reference.bottom) then
+        return nil
+    end
+    local xSpan = reference.right - reference.left
+    local ySpan = reference.bottom - reference.top
+    -- Equal spans (including an uncropped image) predict identical display dimensions.
+    if xSpan == ySpan then
+        return nil
+    end
+    local cropWidth, cropHeight = readCroppedDimensions(trace, photo, "Before write")
+    if not cropWidth then
+        return nil
+    end
+    local direct = math.abs(cropWidth - width * xSpan) <= pixelTolerance
+        and math.abs(cropHeight - height * ySpan) <= pixelTolerance
+    local swapped = math.abs(cropWidth - width * ySpan) <= pixelTolerance
+        and math.abs(cropHeight - height * xSpan) <= pixelTolerance
+    trace(string.format("Crop geometry: croppedDimensions=%gx%g direct=%s swapped=%s",
+        cropWidth, cropHeight, tostring(direct), tostring(swapped)))
+    if direct ~= swapped then
+        return swapped
+    end
+end
+
+local function resolveCropAxes(trace, photo, width, height, reference, orientation)
+    local rawOrientation = type(orientation) == "string" and string.format("%q", orientation)
+        or tostring(orientation)
+    local assumedSwap = orientationSwapsAxes[orientation]
+    trace(string.format("orientation=%s; orientation axis mapping [미확인]=%s",
+        rawOrientation, tostring(assumedSwap)))
+    local measuredSwap = inferSwapFromCrop(trace, photo, width, height, reference)
+    local swapAxes, source = measuredSwap, "croppedDimensions"
+    if swapAxes == nil then
+        swapAxes, source = assumedSwap, "orientation [미확인]"
+    end
+    if swapAxes == nil then
+        swapAxes, source = false, "unchanged axes [미확인]"
+    end
+    trace(string.format("Crop axes: swap=%s source=%s", tostring(swapAxes), source))
+    return swapAxes
+end
+
+local function verifyCropRatio(trace, photo, targetRatio)
+    local width, height = readCroppedDimensions(trace, photo, "After delay")
+    local expected = targetRatio > 1 and "5:4" or "4:5"
+    if not width then
+        trace("croppedDimensions=unavailable expected=" .. expected .. " 검증=미확인")
+        return
+    end
+    -- Allow at most one pixel of rounding on each reported dimension.
+    local matches = math.abs(width - targetRatio * height) <= pixelTolerance * (1 + targetRatio)
+    trace(string.format("croppedDimensions=%gx%g expected=%s 검증=%s",
+        width, height, expected, matches and "일치" or "불일치"))
 end
 
 local function writeBounds(trace, method, catalog, photo, photoId, bounds)
@@ -147,10 +227,14 @@ local function crop(trace, method)
         right = before.CropRight,
         bottom = before.CropBottom,
     }
-    local bounds = calculateBounds(width, height, reference)
+    local swapAxes = resolveCropAxes(trace, photo, width, height, reference, before.orientation)
+    local bounds, targetRatio = calculateBounds(width, height, reference, swapAxes)
     if not bounds then
         trace("Crop skipped: reference bounds unavailable or invalid")
         return
+    end
+    if swapAxes then
+        width, height = height, width
     end
     trace(string.format(
         "Reference normalized bounds: left=%.9f top=%.9f right=%.9f bottom=%.9f",
@@ -172,6 +256,9 @@ local function crop(trace, method)
     LrTasks.sleep(readbackDelay)
     -- The active target can change during sleep. Read the original photo only.
     local delayedOk, delayed = readBack(trace, photo, string.format("After %g s delay", readbackDelay))
+    if ok and wrote then
+        verifyCropRatio(trace, photo, targetRatio)
+    end
     if not ok then
         trace("Crop write raised an SDK error")
         error(wrote, 0)
