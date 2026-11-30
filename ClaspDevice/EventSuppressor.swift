@@ -5,6 +5,7 @@
 
 import CoreGraphics
 import Darwin
+import Dispatch
 import Foundation
 import OSLog
 import Synchronization
@@ -177,10 +178,18 @@ private final class TapContext: Sendable {
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            let reason = type == .tapDisabledByTimeout ? "timeout" : "userInput"
+            Logger.input.error("이벤트 탭 비활성화 reason=\(reason, privacy: .public)")
             if let box = port.withLock({ $0 }) {
                 CGEvent.tapEnable(tap: box.port, enable: true)
+                if CGEvent.tapIsEnabled(tap: box.port) {
+                    Logger.input.notice("이벤트 탭 재활성화 reason=\(reason, privacy: .public)")
+                } else {
+                    Logger.input.error("이벤트 탭 재활성화 실패 reason=\(reason, privacy: .public)")
+                }
+            } else {
+                Logger.input.error("이벤트 탭 재활성화 실패 reason=\(reason, privacy: .public) port=missing")
             }
-            Logger.input.warning("이벤트 탭 비활성화됨(\(type == .tapDisabledByTimeout ? "timeout" : "userInput", privacy: .public)), 다시 켬")
             return Unmanaged.passUnretained(event)
         case .keyDown, .keyUp, .flagsChanged:
             break
@@ -188,6 +197,7 @@ private final class TapContext: Sendable {
             return Unmanaged.passUnretained(event)
         }
 
+        let diagnosticsStart = diagnostics.withLock { $0 } ? DispatchTime.now().uptimeNanoseconds : nil
         let sender = symbols.senderID(of: event)
         let ids = store.ids
         let verdict = SuppressionPolicy.evaluate(senderID: sender, ids: ids)
@@ -195,7 +205,21 @@ private final class TapContext: Sendable {
             unknownCount.withLock { $0 += 1 }
         }
 
-        if diagnostics.withLock({ $0 }) {
+        if verdict.drop {
+            // 탭에는 독립적인 장치 판별 근거가 없으므로 모든 차단을 재현 시점과 대조할 수 있게 남긴다.
+            Logger.input.notice("""
+                이벤트 탭 차단 action=drop type=\(type.rawValue, privacy: .public) \
+                sender=\(hex(sender), privacy: .public) \
+                matchA=\(String(describing: verdict.matchA), privacy: .public) matchB=\(String(describing: verdict.matchB), privacy: .public)
+                """)
+        }
+
+        if let diagnosticsStart {
+            let callbackWorkNs = DispatchTime.now().uptimeNanoseconds - diagnosticsStart
+            let timestamp = event.timestamp
+            // CGEvent 타임스탬프는 부팅 기준 근사값이다. 비교할 수 없는 값은 미측정으로 남긴다.
+            let eventAgeMs = timestamp > 0 && timestamp <= diagnosticsStart
+                ? String((diagnosticsStart - timestamp) / 1_000_000) : "unknown"
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             Logger.input.info("""
                 key type=\(type.rawValue, privacy: .public) keyCode=\(keyCode, privacy: .public) \
@@ -203,7 +227,8 @@ private final class TapContext: Sendable {
                 A.device=\(hex(ids.a.device), privacy: .public) A.events=\(hexList(ids.a.eventServices), privacy: .public) \
                 B.device=\(hex(ids.b.device), privacy: .public) B.events=\(hexList(ids.b.eventServices), privacy: .public) \
                 matchA=\(String(describing: verdict.matchA), privacy: .public) matchB=\(String(describing: verdict.matchB), privacy: .public) \
-                action=\(verdict.drop ? "drop" : "pass", privacy: .public)
+                action=\(verdict.drop ? "drop" : "pass", privacy: .public) \
+                eventAgeMs=\(eventAgeMs, privacy: .public) callbackWorkNs=\(callbackWorkNs, privacy: .public)
                 """)
         }
         return verdict.drop ? nil : Unmanaged.passUnretained(event)

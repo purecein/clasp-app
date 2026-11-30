@@ -2132,3 +2132,4 @@ bfe201c
 - AC-K2 원인이 확인되면 고친다. 키패드 키 차단(D1)과 동작 실행은 그대로. 일반 키보드 이벤트는 차단하지 않고 콜백은 지연 없이 반환
 - AC-K3 진단: 탭이 일반 키보드 이벤트를 차단했을 때, 탭 비활성화(타임아웃·사용자 입력) 발생·재활성화 때 input 로그(error/notice, .public)를 남겨 사용자 재현으로 원인을 볼 수 있게
 - AC-K4 비공개 API는 EventSuppressor 안에서만(기존 규칙). 전체 테스트 통과, Swift 경고 없음, 범위 밖 변경 없음
+- K1-1 결과(Codex, PARTIAL): 원인 미특정. 후보: 활성 이벤트 탭이 메인 런루프에서 돌고, 같은 메인 런루프에서 HID 연결·서비스 갱신(I/O Registry 동기 열거)·HIDChannel.send(메인 액터) 등이 처리되어 탭 콜백이 늦어질 수 있음. 진단 로그 추가(EventSuppressor: 차단 판정, 탭 비활성화 사유·재활성화 결과, Debug 상세 eventAgeMs·callbackWorkNs). Claude 테스트 279 통과, 경고 0. 사용자 재현 로그 대기
