@@ -25,16 +25,15 @@ final class Coordinator {
     private(set) var config: ClaspConfig
     /// 설정 파일을 읽을 때 생긴 알림(손상 백업, 제외한 항목, 저장 실패 등). 메뉴에 보인다.
     private(set) var configIssues: [String]
-    private(set) var lastPress: KeyPressResult?
     /// LED를 쓸 수 있는 드라이버가 붙어 있는가(미리보기 버튼 상태용)
     private(set) var ledDeviceAttached = false
     /// 장치에서 미리보기 중인 키(제안 ③)
     private(set) var previewKeyId: Int?
 
-    /// 키 누름 결과 수신(추가 관찰용. 키 누름 표시는 Coordinator가 직접 부른다). 일시 정지 중에는 호출하지 않는다.
-    @ObservationIgnored var onPressResult: ((KeyPressResult) -> Void)?
     /// 설정 창 열림(Q5). 설정 창이 실제로 보이는 동안 true(SettingsWindowTracker가 정한다).
-    @ObservationIgnored var settingsWindowOpen = false
+    @ObservationIgnored var settingsWindowOpen = false {
+        didSet { if settingsWindowOpen { keyActions.cancelAll() } }
+    }
     /// 키 찾기(Q5): 설정 창이 열려 있을 때 키패드 키를 누르면 Key ID를 설정 창에 알린다.
     @ObservationIgnored var onKeyFound: ((Int) -> Void)?
     /// LED 동기화 결과가 바뀔 때 UI 갱신용
@@ -47,8 +46,8 @@ final class Coordinator {
     @ObservationIgnored private let notifier = FailureNotifier()
     @ObservationIgnored private let hud = PressHUD()
     @ObservationIgnored private var canSave: Bool
-    /// 동작 실행은 한 번에 하나씩, 누른 순서대로(keySequence 지연 중 다음 키가 와도 섞이지 않게).
-    @ObservationIgnored private var actionTail: Task<Void, Never>?
+    @ObservationIgnored private let keyActions = KeyActionQueue()
+    @ObservationIgnored private var terminating = false
 
     init(store: BindingStore = BindingStore()) {
         self.store = store
@@ -152,6 +151,7 @@ final class Coordinator {
     func setPaused(_ value: Bool) {
         guard paused != value else { return }
         paused = value
+        if value { keyActions.cancelAll() }
         Logger.ui.info("\(value ? "일시 정지" : "다시 시작", privacy: .public)")
         var next = config
         next.pause.paused = value
@@ -163,9 +163,11 @@ final class Coordinator {
 
     // MARK: 장치·LED
 
+    #if DEBUG
     var ledSummary: String {
         (paused ? "일시 정지 중 / " : "") + ledSync.targetStatus + " / 마지막 동기화: " + ledSync.lastResult
     }
+    #endif
 
     func deviceReady(_ driver: SayoDevice6x4F, reason: String) {
         ledDeviceAttached = true
@@ -198,8 +200,14 @@ final class Coordinator {
     func requestLEDResync() { ledSync.requestAll(reason: "재동기화 요청(LED 효과 시험 복구)") }
     #endif
 
+    func beginTermination() {
+        terminating = true
+        keyActions.cancelAll()
+    }
+
     func turnOffForTermination() async { await ledSync.turnOffForTermination() }
     func shutdown() {
+        beginTermination()
         appMonitor.stop()
         ledDeviceAttached = false
         ledSync.detach()
@@ -208,6 +216,7 @@ final class Coordinator {
     // MARK: 키 이벤트
 
     func handleKey(_ event: KeyEvent) {
+        guard !terminating else { return }
         let keyID = event.keyID
         if let p = KeyLayout.position(ofKeyID: keyID) {
             Logger.input.info("키 누름 Key ID \(keyID, privacy: .public) (행 \(p.row, privacy: .public) 열 \(p.column, privacy: .public))")
@@ -234,39 +243,28 @@ final class Coordinator {
             return
         }
         guard let binding, let action = binding.action else { return }
-        let previous = actionTail
-        actionTail = Task { [weak self] in
-            await previous?.value
+        keyActions.enqueue { [weak self] in
             guard let self else { return }
-            guard !self.paused else {
-                Logger.action.info("일시 정지로 대기 중이던 키 \(keyID, privacy: .public) 동작을 보내지 않음")
-                return
-            }
             let result: ActionResult
             switch decision {
             case .activateApp:
-                guard !self.settingsWindowOpen else { return }
-                result = await self.executor.openApp(bundleId: binding.app.bundleId) {
-                    !self.paused && !self.settingsWindowOpen
-                }
-                if case .failure(let failure) = result, failure.kind == .cancelled { return }
+                result = await self.executor.openApp(bundleId: binding.app.bundleId)
             case .execute(let pid):
                 result = await self.executor.execute(action, pid: pid, bundleId: binding.app.bundleId) {
-                    await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+                    NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
                 }
             default:
                 return
             }
+            guard !Task.isCancelled else { return }
             let outcome = PressDecision.outcome(for: result)
             self.emit(PressDecision.result(keyID: keyID, device: device, binding: binding, outcome: outcome))
         }
     }
 
     private func emit(_ result: KeyPressResult) {
-        lastPress = result
         let name = result.keyName.map { " \($0)" } ?? ""
         Logger.action.info("키 \(result.keyID, privacy: .public)\(name, privacy: .public) 앱=\(result.appName ?? "-", privacy: .public) 동작=\(result.actionSummary ?? "-", privacy: .public) 결과=\(result.outcome.label, privacy: .public)")
-        onPressResult?(result)
         let hudShown = PressHUDPolicy.shouldShow(pressHudEnabled: config.ui.pressHud, paused: paused, settingsWindowOpen: settingsWindowOpen)
         if hudShown { hud.show(result) }
         // 실행 실패 알림은 키 누름 표시가 뜨지 않았을 때만(설계 D13·7장: 표시가 알림을 대신한다. 중복 없음).

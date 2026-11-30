@@ -52,11 +52,13 @@ final class LEDSynchronizer {
         }
     }
 
+    #if DEBUG
     /// 대상 앱 실행 여부 진단 문자열
     var targetStatus: String {
         let ids = Set(bindings.map(\.bundleId)).sorted()
         return ids.map { "\($0.split(separator: ".").last ?? "") \(monitor.runningBundleIds.contains($0) ? "실행 중" : "없음")" }.joined(separator: ", ")
     }
+    #endif
 
     /// 준비된 드라이버를 연결하고 전체 동기화를 요청한다. 호출 전에 driver.connect()가 끝나 state == .ready여야 한다.
     func attach(_ driver: SayoDevice6x4F, reason: String) {

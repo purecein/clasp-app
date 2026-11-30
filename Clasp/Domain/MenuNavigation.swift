@@ -102,6 +102,7 @@ nonisolated enum MenuPathResolver {
     }
 }
 
+#if DEBUG
 nonisolated enum MenuDumper {
     /// 메뉴 트리를 들여쓰기 줄 목록으로 만든다. 줄 형식: `<들여쓰기>제목 [비활성] [단축키]`.
     /// 구분선(빈 제목)은 `---`. 깊이·개수 상한으로 무한 순회를 막는다.
@@ -142,3 +143,4 @@ nonisolated enum MenuDumper {
         return out
     }
 }
+#endif

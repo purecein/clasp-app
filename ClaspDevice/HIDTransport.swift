@@ -215,8 +215,10 @@ public final class HIDTransport {
 public final class HIDChannel {
     /// 요청을 기다리는 중이 아닐 때 도착했거나 대응되지 않은 입력 프레임(63바이트, reportID 제외). 키 이벤트·주기 리포트가 여기로 온다.
     public var onUnsolicited: (([UInt8]) -> Void)?
+    #if DEBUG
     /// true면 보내고 받은 프레임 전체를 device 로그(info)에 남긴다(개발용).
     public var traceFrames = false
+    #endif
     /// 응답 대기 시간. 캡처상 응답은 17~58ms(사전 확인 2-5). 값의 근거는 progress.md.
     public var defaultTimeout: Duration = .milliseconds(300)
 
@@ -309,9 +311,11 @@ public final class HIDChannel {
         nextRequestID += 1
         let id = nextRequestID
         let started = ContinuousClock.now
+        #if DEBUG
         if traceFrames {
             Logger.device.info("송신 \(hexString(frame), privacy: .public)")
         }
+        #endif
 
         let timeoutTask = Task { [weak self] in
             try await Task.sleep(for: timeout)
@@ -348,9 +352,11 @@ public final class HIDChannel {
         requestCount += 1
         minLatency = minLatency.map { min($0, elapsed) } ?? elapsed
         maxLatency = maxLatency.map { max($0, elapsed) } ?? elapsed
+        #if DEBUG
         if traceFrames {
             Logger.device.info("수신(\(elapsed.milliseconds, privacy: .public)ms) \(hexString(response), privacy: .public)")
         }
+        #endif
         return response
     }
 

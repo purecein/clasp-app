@@ -3,6 +3,7 @@
 //  ClaspTests
 //
 
+#if DEBUG
 import ClaspDevice
 import Testing
 @testable import Clasp
@@ -104,3 +105,4 @@ struct PressFlashCandidateTests {
         #expect(PressFlashCandidate.current(at: 5, in: one) == all[3])
     }
 }
+#endif

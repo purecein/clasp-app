@@ -2174,3 +2174,4 @@ bfe201c
 - AC-Z3 (ZF-07 일부) Release에서 보이는 손쉬운 사용 권한 안내 문구에 "앱 열기 동작은 권한 없이 실행"(7장 예외)을 반영
 - AC-Z4 Release 잔재: DeviceDiagnosticsMenu의 #endif 밖 시험 값표, PressFlashCandidate 등 Release에서 호출되지 않는 P7f 시험 타입·상수를 #if DEBUG 안으로(또는 미사용이면 제거). 동작 경로에서 쓰는 것은 그대로. 진단 로그(K1, P7g LED 바이트)는 유지
 - AC-Z5 단위 테스트 추가(ZF-01 취소 경계, ZF-02 경고 유지). Debug·Release 빌드 성공, 전체 테스트 통과, Swift 경고 없음, 범위 밖 변경 없음
+- Z-2 결과: docs/reviews/Z-review-1.md "후속" 절. 테스트 293 통과, Release 빌드 경고 0. 사용자 확인 대기

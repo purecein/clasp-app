@@ -203,3 +203,9 @@
 1. `git status --short --branch`와 `git rev-parse --short HEAD`로 기준을 확인한다. 검토 당시 HEAD v0.28, 작업 트리 v0.29였으며 참조 SDK 폴더도 검토 전부터 미추적이었다.
 2. 1절의 네 표에서 9·15·10·15개 행을 원문과 대조한다. 2절은 HTML의 제목 12개, 3절은 진행 기록 중복을 접은 결과, 4절은 타깃과 DEBUG 경계, 5절은 이전 공통 규칙을 대조한다.
 3. 코드 검토 인수는 문서와 소스만 읽는다. 동작 인수가 별도로 승인되면 일시 정지 중 키 순서, 한 배치 중 에코 실패 뒤 성공, 권한 변경, HUD/키 찾기, 앱 창 복원, K1 재현을 실제 장치·macOS에서 확인한다. 이 보고서에서는 해당 검증의 결과를 추정하지 않았다.
+
+## 후속: Z-2 수정 (Codex 구현, Claude 인수)
+- 수정: ZF-01(일시 정지·설정 창 열림·종료 시 진행·대기 중 키 동작 취소, KeyActionQueue), ZF-02(키별 에코 실패 기록, 해당 키 성공 때만 해제), ZF-07 일부(권한 안내에 앱 열기 예외 문구), Release 잔재(F17 시험 값표·PressFlashCandidate·blink 100/100 시험 상수·미사용 탭 위치 옵션 등을 DEBUG로 이동·제거)
+- 제외: ZF-03(K1 보류), ZF-04(설계 문구, Chat), ZF-05·ZF-06(동작 방식 결정 필요), ZF-07 권한 재감지 시점, 3절 설계 반영 목록(Chat)
+- Claude 검증: xcodebuild test 293 통과·0 실패·Swift 경고 0, Release 빌드 성공·Swift 경고 0. 테스트 변경은 시험 상수 이동에 따른 대체(조건 동일)와 새 회귀 테스트(KeyActionCancellationTests, LEDWriteWarningsTests)
+- 판정: PENDING_MANUAL_VERIFICATION (일시 정지 중 키 순서 취소, ② 실행해 보기 회귀, 권한 문구는 사용자 확인)

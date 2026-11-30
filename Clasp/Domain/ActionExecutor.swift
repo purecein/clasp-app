@@ -79,10 +79,10 @@ nonisolated struct ActionExecutor: Sendable {
         }
     }
 
-    /// 대상 앱이 지금도 최전면인가. Coordinator가 메인 액터에서 NSWorkspace를 읽어 답한다.
-    typealias FrontmostCheck = @Sendable () async -> Bool
+    /// 대상 앱이 지금도 최전면인가. 메인 액터에서 NSWorkspace를 읽는다.
+    typealias FrontmostCheck = @MainActor @Sendable () -> Bool
 
-    @concurrent
+    @MainActor
     func execute(_ action: ActionSpec, pid: pid_t, bundleId: String, stillFrontmost: FrontmostCheck) async -> ActionResult {
         let result = await perform(action, pid: pid, stillFrontmost: stillFrontmost)
         let r = result.summary
@@ -98,7 +98,9 @@ nonisolated struct ActionExecutor: Sendable {
 
     // MARK: - 본체
 
+    @MainActor
     private func perform(_ action: ActionSpec, pid: pid_t, stillFrontmost: FrontmostCheck) async -> ActionResult {
+        guard !Task.isCancelled else { return Self.cancelled() }
         // 7장: 손쉬운 사용 권한이 없으면 보내지 않고 실패
         guard AXIsProcessTrusted() else {
             return .failure(ActionFailure(kind: .accessibilityNotTrusted, message: "이벤트·AX를 보내지 않음", location: nil))
@@ -107,31 +109,47 @@ nonisolated struct ActionExecutor: Sendable {
         case .activateApp:
             return .failure(ActionFailure(kind: .invalidAction, message: "앱 열기는 PID 전송 대상이 아님", location: nil))
         case .keystroke(let combo):
-            guard await stillFrontmost() else { return .skippedNotFrontmost }
+            guard stillFrontmost() else { return .skippedNotFrontmost }
             return sendKeystroke(combo, to: pid)
         case .menu(let path):
-            guard await stillFrontmost() else { return .skippedNotFrontmost }
-            return pressMenu(path: path, pid: pid)
+            guard stillFrontmost() else { return .skippedNotFrontmost }
+            return await pressMenu(path: path, pid: pid, stillFrontmost: stillFrontmost)
         case .keySequence(let steps):
-            for (index, step) in steps.enumerated() {
-                let delay = ActionSpec.delayMs(for: step, at: index)
-                if delay > 0 {
-                    do { try await Task.sleep(for: .milliseconds(delay)) } catch {
-                        return .failure(ActionFailure(kind: .cancelled, message: "", location: "\(index + 1)/\(steps.count)번째 단계 앞"))
-                    }
-                }
-                guard await stillFrontmost() else {
-                    if index == 0 { return .skippedNotFrontmost }
-                    return .failure(ActionFailure(kind: .leftForeground, message: "남은 단계를 보내지 않음",
-                                                  location: "\(index + 1)/\(steps.count)번째 단계 앞"))
-                }
-                if case .failure(var f) = sendKeystroke(step.combo, to: pid) {
-                    f.location = ["\(index + 1)/\(steps.count)번째 단계", f.location].compactMap { $0 }.joined(separator: " ")
-                    return .failure(f)
-                }
+            return await Self.runKeySequence(steps, stillFrontmost: stillFrontmost) { combo in
+                sendKeystroke(combo, to: pid)
             }
-            return .success
         }
+    }
+
+    @MainActor
+    static func runKeySequence(_ steps: [KeyStep], stillFrontmost: FrontmostCheck,
+                               send: (KeyCombo) -> ActionResult) async -> ActionResult {
+        for (index, step) in steps.enumerated() {
+            let location = "\(index + 1)/\(steps.count)번째 단계"
+            let delay = ActionSpec.delayMs(for: step, at: index)
+            if delay > 0 {
+                do { try await Task.sleep(for: .milliseconds(delay)) }
+                catch { return cancelled(at: location + " 앞") }
+            } else if index > 0 {
+                await Task.yield()
+            }
+            // Q3/Q5/D6과 D2를 같은 액터에서 확인하고 키 조합 전체를 보낸다.
+            guard !Task.isCancelled else { return cancelled(at: location + " 앞") }
+            guard stillFrontmost() else {
+                if index == 0 { return .skippedNotFrontmost }
+                return .failure(ActionFailure(kind: .leftForeground, message: "남은 단계를 보내지 않음",
+                                              location: location + " 앞"))
+            }
+            if case .failure(var failure) = send(step.combo) {
+                failure.location = [location, failure.location].compactMap { $0 }.joined(separator: " ")
+                return .failure(failure)
+            }
+        }
+        return .success
+    }
+
+    private static func cancelled(at location: String? = nil) -> ActionResult {
+        .failure(ActionFailure(kind: .cancelled, message: "", location: location))
     }
 
     private func sendKeystroke(_ combo: KeyCombo, to pid: pid_t) -> ActionResult {
@@ -156,7 +174,9 @@ nonisolated struct ActionExecutor: Sendable {
         return .success
     }
 
-    private func pressMenu(path: [String], pid: pid_t) -> ActionResult {
+    @concurrent
+    private func pressMenu(path: [String], pid: pid_t, stillFrontmost: FrontmostCheck) async -> ActionResult {
+        guard !Task.isCancelled else { return Self.cancelled() }
         let nav = AXMenuNavigator(pid: pid)
         switch MenuPathResolver.resolve(path: path, in: nav) {
         case .failure(let e):
@@ -168,6 +188,8 @@ nonisolated struct ActionExecutor: Sendable {
             }
             return .failure(ActionFailure(kind: kind, message: e.message, location: e.step.map { "\($0)번째 단계" }))
         case .success(let item):
+            guard await stillFrontmost() else { return .skippedNotFrontmost }
+            guard !Task.isCancelled else { return Self.cancelled() }
             let err = AXUIElementPerformAction(item, kAXPressAction as CFString)
             guard err == .success else {
                 return .failure(ActionFailure(kind: .accessError, message: "AXPress AX 오류 \(err.rawValue)", location: "\(path.count)번째 단계"))

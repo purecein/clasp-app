@@ -30,24 +30,17 @@ public final class EventSuppressor {
         case symbolsMissing
     }
 
-    public enum TapLocation: Sendable {
-        case hid
-        case session
-    }
-
     public private(set) var status: Status = .off
 
     private let store: KeypadIDStore
-    private let location: TapLocation
     private var context: TapContext?
     /// 탭 콜백 refcon으로 넘긴 context의 +1 참조(stop에서 해제).
     private var retainedRefcon: Unmanaged<TapContext>?
     private var runLoopSource: CFRunLoopSource?
     private var tapPort: CFMachPort?
 
-    public init(store: KeypadIDStore, location: TapLocation = .hid) {
+    public init(store: KeypadIDStore) {
         self.store = store
-        self.location = location
     }
 
     /// 진단 로그 켬/끔. 켜면 키 이벤트마다 input 로그 한 줄. 탭이 있을 때만 의미가 있다.
@@ -76,7 +69,7 @@ public final class EventSuppressor {
             | (1 << CGEventType.flagsChanged.rawValue)
 
         guard let port = CGEvent.tapCreate(
-            tap: location == .hid ? .cghidEventTap : .cgSessionEventTap,
+            tap: .cghidEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: mask,
@@ -99,7 +92,7 @@ public final class EventSuppressor {
         self.tapPort = port
         self.runLoopSource = source
         status = .active
-        Logger.input.info("이벤트 탭 시작 location=\(self.location == .hid ? "cghidEventTap" : "cgSessionEventTap", privacy: .public)")
+        Logger.input.info("이벤트 탭 시작 location=cghidEventTap")
     }
 
     /// 탭 비활성화, run loop source 제거, CFMachPort invalidate, refcon 해제.

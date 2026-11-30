@@ -71,6 +71,7 @@ final class AppActivator {
         }
         let clock = ContinuousClock()
         let deadline = clock.now + Self.activationTimeout
+        guard !Task.isCancelled, mayRequestActivation() else { return failure(.cancelled) }
         let directMethod = requestDirectActivation(app)
         let direct = await waitForFrontmost(app, timeout: Self.directTimeout)
         if direct {
@@ -153,6 +154,7 @@ final class AppActivator {
     /// Workspace 콜백을 메인 액터로 전달하고, 응답 대기도 같은 시간 한도에 넣는다.
     private func open(_ url: URL, before deadline: ContinuousClock.Instant,
                       allowsSubstitution: Bool) async -> Result<NSRunningApplication, ActionFailure> {
+        guard !Task.isCancelled else { return failure(.cancelled) }
         let clock = ContinuousClock()
         guard clock.now < deadline else { return failure(.activationTimeout) }
         let configuration = NSWorkspace.OpenConfiguration()

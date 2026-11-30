@@ -95,8 +95,6 @@ struct DeviceDiagnosticsMenu: View {
             .disabled(model.connectionState != .ready)
     }
 }
-#endif
-
 /// F17 Light Mode 값표(설계 F17, [조사]). 알려진 값 이름 + 번호.
 struct F17LightMode: Identifiable {
     let name: String
@@ -134,3 +132,4 @@ struct F17Trigger: Identifiable {
         F17Trigger(name: "Script Stop", value: 8),
     ]
 }
+#endif

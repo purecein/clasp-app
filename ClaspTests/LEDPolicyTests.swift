@@ -84,13 +84,14 @@ struct LEDPolicyTests {
     @Test func changedKeysComparesEffectNotJustColor() {
         let key = 0
         let color = red
+        let blink = DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: 100, offTime: 100)
         let target: [Int: LEDState] = [key: LEDState(color: color)]
         // 색+steady가 같으면 바뀐 것 아님. steady 목표는 `.steady`.
         #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color, effect: .steady)]) == [])
         #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color)]) == [])
         // 색이 같아도 효과가 다르면 바뀐 것으로.
         // steady→blink
-        #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color, effect: .blink)]) == [key])
+        #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color, effect: blink)]) == [key])
         // trigger≠0
         #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color, effect: DeviceLEDEffect(lightMode: 0, trigger: 1))]) == [key])
         // on 시간 다름
@@ -100,7 +101,7 @@ struct LEDPolicyTests {
         // [23] 모드(Light Mode) 다름
         #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: color, effect: DeviceLEDEffect(lightMode: 1, trigger: 0))]) == [key])
         // 색도 다르고 효과도 다르면 당연히 바뀐 것으로.
-        #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: blue, effect: .blink)]) == [key])
+        #expect(LEDPolicy.changedKeys(target: target, current: [key: LEDState(color: blue, effect: blink)]) == [key])
     }
 
     @Test func missingStateCountsAsChanged() {

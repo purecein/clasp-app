@@ -118,7 +118,7 @@ struct SettingsView: View {
     private var permissionBanner: some View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            Text("손쉬운 사용 권한이 없어 동작 실행과 원래 키 입력 차단이 되지 않습니다")
+            Text("앱 열기는 권한 없이 실행됩니다. 다른 동작과 원래 키 입력 차단에는 손쉬운 사용 권한이 필요합니다.")
                 .font(.callout)
             Spacer()
             Button("시스템 설정 열기") { AccessibilityPermission.openSystemSettings() }

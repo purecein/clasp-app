@@ -26,7 +26,8 @@ struct MenuBarContent: View {
         if !input.accessibilityTrusted {
             // 화면 설계 1절 C: 권한 안내와 시스템 설정으로 가는 동선
             Text("손쉬운 사용 권한 필요")
-            Text("동작 실행·입력 차단이 안 됩니다")
+            Text("앱 열기는 권한 없이 실행됩니다")
+            Text("다른 동작과 원래 키 입력 차단에는 권한이 필요합니다")
             Button("시스템 설정 열기…") { AccessibilityPermission.openSystemSettings() }
         }
         Text(MenuBarStatus.blockingLine(input))

@@ -36,7 +36,7 @@ final class TrialRunner {
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return .leftForeground }
         let result = await executor.execute(action, pid: pid, bundleId: bundleId) {
-            await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
         }
         let outcome = TrialOutcome.from(result)
         Logger.action.info("실행해 보기 결과 bundleId=\(bundleId, privacy: .public): \(outcome.message, privacy: .public)")

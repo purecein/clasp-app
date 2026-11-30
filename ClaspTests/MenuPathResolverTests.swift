@@ -120,6 +120,7 @@ struct MenuPathResolverTests {
         #expect(MenuPathResolver.resolve(path: [], in: FakeNav(roots: tree)).failureValue == .emptyPath)
     }
 
+    #if DEBUG
     @Test func dumpIndentsAndMarksDisabledAndShortcut() {
         let lines = MenuDumper.lines(of: FakeNav(roots: tree))
         #expect(lines == [
@@ -138,6 +139,7 @@ struct MenuPathResolverTests {
         let lines = MenuDumper.lines(of: FakeNav(roots: tree), maxDepth: 2)
         #expect(!lines.contains("    JPEG"))
     }
+    #endif
 }
 
 private extension Result {

@@ -54,12 +54,12 @@ public struct DeviceLEDEffect: Sendable, Equatable, Hashable {
     /// steady(켜짐 유지): Light Mode Static(0), Trigger None(0). [23] 상위·[25][26]·Color Mode 등은 보존. 기본 효과.
     public static let steady = DeviceLEDEffect(lightMode: 0, trigger: 0)
 
-    /// blink 기본 켜짐 시간 [25]. 8ms 단위. 실측 `0x64`(100→800ms, 사전 확인 3-1 Key ID 20 [24][25][26]=01 64 64) 근처로 정한 값.
+    #if DEBUG
+    /// P7f 시험 켜짐 시간 [25]. 8ms 단위. 실측 `0x64`(100→800ms, 사전 확인 3-1 Key ID 20 [24][25][26]=01 64 64).
     public static let blinkOnTime: UInt8 = 100
-    /// blink 기본 꺼짐 시간 [26]. 8ms 단위. 위와 같은 이유.
+    /// P7f 시험 꺼짐 시간 [26]. 8ms 단위.
     public static let blinkOffTime: UInt8 = 100
-    /// blink(계속 깜박임): Light Mode Blink(8), Trigger None(0), 켜짐·꺼짐 시간 `blinkOnTime`·`blinkOffTime`. [23] 상위(속도)는 보존.
-    public static let blink = DeviceLEDEffect(lightMode: 8, trigger: 0, onTime: blinkOnTime, offTime: blinkOffTime)
+    #endif
 }
 
 /// 장치에 마지막으로 쓴 LED 상태(설계 6.2·6.3). (색, 효과) 한 쌍. ledState 비교는 색과 효과를 함께 본다(P7f).
@@ -114,7 +114,7 @@ public protocol KeypadDevice: AnyObject {
     /// 장치에 마지막으로 쓴 LED (색, 효과) `LEDState`(연결·해제 시 무효화, 6.2, 6.3). 비교는 색+효과(P7f).
     /// 연결 때 읽은 값은 넣지 않는다(읽은 프레임은 쓰기 바탕으로만 보관, 6.5).
     var ledState: [Int: LEDState] { get }
-    /// 마지막 쓰기 실패 경고(성공하면 nil)
+    /// 아직 복구되지 않은 LED 쓰기 에코 실패 경고
     var writeWarning: String? { get }
     /// 상태·경고가 바뀔 때
     var onChange: (() -> Void)? { get set }

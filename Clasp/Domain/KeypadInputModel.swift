@@ -47,9 +47,11 @@ final class KeypadInputModel {
     private(set) var duplicateCount = 0
     private(set) var connectionState: KeypadConnectionState = .disconnected
     private(set) var writeWarning: String?
+    #if DEBUG
     private(set) var deviceInfoLines: [String] = []
     private(set) var deviceSummary = "선택된 장치 없음"
     private(set) var ledSummary = ""
+    #endif
     /// 인식된 모든 HID 장치 묶음(장치 선택 화면용, D11). 기본 필터는 화면이 DeviceListing으로 건다.
     private(set) var allDevices: [PhysicalDevice] = []
     /// 현재 선택 장치(연결돼 있을 때)의 묶음 기준
@@ -468,6 +470,7 @@ final class KeypadInputModel {
         if selectedDeviceKey != catalog.selected?.key { selectedDeviceKey = catalog.selected?.key }
         connectionState = driver?.state ?? .disconnected
         writeWarning = driver?.writeWarning
+        #if DEBUG
         ledSummary = coordinator.ledSummary
 
         if let selected = catalog.selected {
@@ -483,6 +486,7 @@ final class KeypadInputModel {
             lines.append(contentsOf: described.dropFirst())
         }
         deviceInfoLines = lines
+        #endif
     }
 
     /// 메뉴·아이콘이 읽는 상태 스냅샷(MenuBarStatus의 입력)
@@ -515,6 +519,7 @@ final class KeypadInputModel {
     /// applicationShouldTerminate에서 호출한다. 24키 끄기가 필요하면 true를 돌려주고(.terminateLater),
     /// 끄기가 끝나거나 제한 시간이 지나면 shutdown 후 completion을 한 번만 부른다. 장치가 준비되지 않았으면 false(바로 종료).
     func beginTermination(completion: @escaping @MainActor () -> Void) -> Bool {
+        coordinator.beginTermination()
         guard let driver, driver.state == .ready else { return false }
         var finished = false
         let finish: @MainActor () -> Void = { [weak self] in

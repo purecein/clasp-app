@@ -3,6 +3,7 @@
 //  Clasp
 //
 
+#if DEBUG
 import ClaspDevice
 
 /// pressFlash(누르면 다시 켜짐) 장치 방식 후보 하나(설계 D14 `pressFlash`, F17). 순수 값.
@@ -66,3 +67,4 @@ nonisolated struct PressFlashCandidate: Sendable, Equatable, Identifiable {
         list.isEmpty ? nil : list[wrapped(index, count: list.count)]
     }
 }
+#endif
