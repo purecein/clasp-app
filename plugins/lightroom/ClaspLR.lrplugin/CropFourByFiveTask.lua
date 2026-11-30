@@ -4,6 +4,7 @@ local LrDevelopController = import "LrDevelopController"
 local LrLogger = import "LrLogger"
 local LrTasks = import "LrTasks"
 local calculateBounds = require "CropBounds.lua"
+local readbackDelay = 0.25
 
 local function isTargetPhoto(catalog, photoId)
     local target = catalog:getTargetPhoto()
@@ -27,14 +28,32 @@ end
 local function logSettings(trace, stage, settings)
     settings = settings or {}
     trace(string.format(
-        "%s write: left=%s top=%s right=%s bottom=%s angle=%s",
+        "%s: left=%s top=%s right=%s bottom=%s angle=%s",
         stage, formatSetting(settings.CropLeft), formatSetting(settings.CropTop),
         formatSetting(settings.CropRight), formatSetting(settings.CropBottom), formatSetting(settings.CropAngle)
     ))
 end
 
-local function writeBounds(method, catalog, photo, photoId, bounds)
-    if method == "A setValue" then
+local function readBack(trace, photo, stage)
+    local ok, settings = LrTasks.pcall(function()
+        return photo:getDevelopSettings()
+    end)
+    logSettings(trace, stage, ok and settings or nil)
+    if not ok then
+        trace(stage .. ": crop readback raised an SDK error")
+    end
+    return ok, settings
+end
+
+local function writeBounds(trace, method, catalog, photo, photoId, bounds)
+    if method ~= "B applyDevelopSettings" then
+        if method == "C 초기화 후 A" then
+            if not isActiveCrop(catalog, photoId) then
+                return false
+            end
+            trace("Resetting crop angle and frame before writing bounds")
+            LrDevelopController.resetCrop()
+        end
         for _, edge in ipairs({ "Left", "Top", "Right", "Bottom" }) do
             if not isActiveCrop(catalog, photoId) then
                 return false
@@ -122,25 +141,27 @@ local function crop(trace, method)
         return
     end
     local before = photo:getDevelopSettings()
-    logSettings(trace, "Before", before)
+    logSettings(trace, "Before write", before)
     if not before or before.CropAngle ~= 0 then
         trace("Crop skipped: straighten angle changed or became unavailable before writing")
         return
     end
 
-    local ok, wrote = LrTasks.pcall(writeBounds, method, catalog, photo, photoId, bounds)
+    local ok, wrote = LrTasks.pcall(writeBounds, trace, method, catalog, photo, photoId, bounds)
     -- Read after the write gate has exited, including when a write raises an error.
-    local readOk, after = LrTasks.pcall(function()
-        return photo:getDevelopSettings()
-    end)
-    logSettings(trace, "After", readOk and after or nil)
+    local readOk, after = readBack(trace, photo, "After write")
+    LrTasks.sleep(readbackDelay)
+    -- The active target can change during sleep. Read the original photo only.
+    local delayedOk, delayed = readBack(trace, photo, string.format("After %g s delay", readbackDelay))
     if not ok then
         trace("Crop write raised an SDK error")
         error(wrote, 0)
     end
     if not readOk then
-        trace("Crop readback raised an SDK error")
         error(after, 0)
+    end
+    if not delayedOk then
+        error(delayed, 0)
     end
     if not wrote then
         trace("Crop write stopped: crop tool or target photo changed")

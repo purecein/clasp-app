@@ -21,3 +21,8 @@
 - Codex 변경: MenuNavigation(경로 찾기), MenuTree(고르기 회색 규칙·저장 경로), KeyEdit(직접 입력 정규화) + 테스트
 - Claude 실행 테스트: 279 통과, 0 실패, Swift 경고 0. 테스트 변경은 공백 규칙을 뒤집은 기대값(" Padded " 회색 → 고를 수 있음, 저장 경로 "Padded", 고를 수 있는 수 4 → 5)과 새 케이스(각 단계 trim, 탭·줄바꿈, 내부 공백은 그대로, 공백만인 제목은 찾지 않음). P7e 보장 테스트(모든 고를 수 있는 경로를 resolver가 찾음) 유지
 - AC-M1~M4: 단위 PASS, Lightroom 실기 NOT_VERIFIED
+
+## 추가: L2-4 파일 메뉴 이동, 기존 크롭 사진
+- 메뉴: LrExportMenuItems(파일 › 플러그인 추가 기능)로 이동, LrLibraryMenuItems 제거(사용자 승인). C의 resetCrop은 API Reference LrDevelopController.html에 있음(Claude grep)
+- Claude 재실행 QA: 60 PASS / 0 FAIL
+- 실기 근거: 기존 크롭 세로 사진에서 B는 4:5 반영, A는 반영 안 됨 → 기본 방식을 B로 바꾸는 것을 사용자 확인 후 결정

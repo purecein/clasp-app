@@ -2092,3 +2092,5 @@ bfe201c
 - AC-P2 기존 크롭이 있는 사진에서도 계산한 4:5 경계가 실제로 반영되도록 쓰기 방식을 시험 항목으로 비교할 수 있게 한다: A setValue, B applyDevelopSettings, (SDK 문서에 있으면) C 크롭 초기화 후 A. 초기화 API가 문서에 없으면 C는 만들지 않고 보고
 - AC-P3 쓰기 후 읽기가 늦게 갱신되므로, 쓰기 직후와 짧은 대기(문서화된 API) 후에 다시 읽어 로그에 남긴다
 - AC-P4 기존 순수 계산·모의 시험 유지, 범위는 plugins/lightroom/·docs/gates/L3-result.md·보고서
+- 로그 추가 근거(2026-11-30 19:32, 사용자가 B 실행): 기존 크롭 세로 사진에서 B applyDevelopSettings는 After write = 0 / 0.083333 / 1 / 0.916667 → 4:5 반영됨. 같은 사진에서 A는 반영 안 됨(이전 기록)
+- L2-4 결과(Codex, 0.2.2): 파일 › 플러그인 추가 기능에 "크롭 4:5"(=A) + [A setValue] / [B applyDevelopSettings] / [C 초기화 후 A](LrDevelopController.resetCrop, API Reference 문서에 있음). 라이브러리 메뉴 항목 제거. 쓰기 전·직후·0.25초 후 읽기 로그. Claude 재실행 QA 60 PASS / 0 FAIL
