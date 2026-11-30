@@ -4,10 +4,9 @@ local LrDevelopController = import "LrDevelopController"
 local LrLogger = import "LrLogger"
 local LrTasks = import "LrTasks"
 local calculateBounds = require "CropBounds.lua"
-local fitRotatedImage = require "CropStraightenedBounds.lua"
+local straightenedBounds = require "CropStraightenedBounds.lua"
 local readbackDelay = 0.25
 local pixelTolerance = 1
-local maxStraightenAttempts = 3
 local boundsTolerance = 1e-6
 -- [미확인] CropAngle is treated as signed degrees in the straighten slider range.
 local maxStraightenAngle = 45
@@ -82,41 +81,39 @@ local function readCroppedDimensions(trace, photo, stage)
     return nil
 end
 
-local function inferSwapFromCrop(trace, photo, width, height, reference, straightened)
-    if not isFiniteNumber(reference.left) or not isFiniteNumber(reference.right)
-        or not isFiniteNumber(reference.top) or not isFiniteNumber(reference.bottom) then
+local function inferSwapFromCrop(trace, photo, width, height, reference, cos, sin)
+    local directW, directH = straightenedBounds.measure(width, height, reference, cos, sin)
+    if not directW then
         return nil
     end
-    local xSpan = reference.right - reference.left
-    local ySpan = reference.bottom - reference.top
-    -- Equal spans (including an uncropped image) predict identical display dimensions.
-    if xSpan == ySpan and not straightened then
+    -- At 0°, equal spans (including an uncropped image) cannot distinguish the axes.
+    if sin == 0 and reference.right - reference.left == reference.bottom - reference.top then
         return nil
     end
     local cropWidth, cropHeight = readCroppedDimensions(trace, photo, "Before write")
     if not cropWidth then
         return nil
     end
-    local direct = math.abs(cropWidth - width * xSpan) <= pixelTolerance
-        and math.abs(cropHeight - height * ySpan) <= pixelTolerance
-    local swapped = math.abs(cropWidth - width * ySpan) <= pixelTolerance
-        and math.abs(cropHeight - height * xSpan) <= pixelTolerance
+    local swappedW, swappedH = straightenedBounds.measure(height, width, reference, cos, sin)
+    local direct = math.abs(cropWidth - math.abs(directW)) <= pixelTolerance
+        and math.abs(cropHeight - math.abs(directH)) <= pixelTolerance
+    local swapped = math.abs(cropWidth - math.abs(swappedH)) <= pixelTolerance
+        and math.abs(cropHeight - math.abs(swappedW)) <= pixelTolerance
     trace(string.format("Crop geometry: croppedDimensions=%gx%g direct=%s swapped=%s",
         cropWidth, cropHeight, tostring(direct), tostring(swapped)))
     if direct ~= swapped then
-        return swapped, cropWidth, cropHeight
+        return swapped
     end
-    return nil, cropWidth, cropHeight
 end
 
-local function resolveCropAxes(trace, photo, width, height, reference, orientation, straightened)
+local function resolveCropAxes(trace, photo, width, height, reference, orientation, cos, sin)
     local rawOrientation = type(orientation) == "string" and string.format("%q", orientation)
         or tostring(orientation)
     local assumedSwap = orientationSwapsAxes[orientation]
     trace(string.format("orientation=%s; orientation axis mapping [미확인]=%s",
         rawOrientation, tostring(assumedSwap)))
-    local measuredSwap, cropWidth, cropHeight = inferSwapFromCrop(trace, photo, width, height, reference, straightened)
-    local swapAxes, source = measuredSwap, "croppedDimensions"
+    local swapAxes = inferSwapFromCrop(trace, photo, width, height, reference, cos, sin)
+    local source = "croppedDimensions"
     if swapAxes == nil then
         swapAxes, source = assumedSwap, "orientation [미확인]"
     end
@@ -124,7 +121,7 @@ local function resolveCropAxes(trace, photo, width, height, reference, orientati
         swapAxes, source = false, "unchanged axes [미확인]"
     end
     trace(string.format("Crop axes: swap=%s source=%s", tostring(swapAxes), source))
-    return swapAxes, cropWidth, cropHeight
+    return swapAxes
 end
 
 local function verifyCropRatio(trace, photo, targetRatio, attempt)
@@ -138,7 +135,7 @@ local function verifyCropRatio(trace, photo, targetRatio, attempt)
     local matches = math.abs(width - targetRatio * height) <= pixelTolerance * (1 + targetRatio)
     trace(string.format("%scroppedDimensions=%gx%g expected=%s 검증=%s",
         attempt, width, height, expected, matches and "일치" or "불일치"))
-    return matches, width, height
+    return matches
 end
 
 local function sameBounds(actual, expected, tolerance)
@@ -185,9 +182,9 @@ local function applyAndRead(trace, catalog, photo, photoId, bounds, targetRatio,
     LrTasks.sleep(readbackDelay)
     -- The active target can change during sleep. Read the original photo only.
     local delayedOk, delayed = readBack(trace, photo, attempt .. string.format("After %g s delay", readbackDelay))
-    local matches, width, height
+    local matches
     if ok and wrote then
-        matches, width, height = verifyCropRatio(trace, photo, targetRatio, attempt)
+        matches = verifyCropRatio(trace, photo, targetRatio, attempt)
     end
     if not ok then
         trace(attempt .. "Crop write raised an SDK error")
@@ -202,66 +199,7 @@ local function applyAndRead(trace, catalog, photo, photoId, bounds, targetRatio,
     if not wrote then
         trace(attempt .. "Crop write stopped: " .. stopReason)
     end
-    return wrote, delayed, matches, width, height
-end
-
-local function fitUsingMeasurement(reference, swapAxes, targetRatio, measured, cropWidth, cropHeight)
-    local xSpan = measured.right - measured.left
-    local ySpan = measured.bottom - measured.top
-    if swapAxes then
-        xSpan, ySpan = ySpan, xSpan
-    end
-    return calculateBounds(cropWidth / xSpan, cropHeight / ySpan, reference, swapAxes, targetRatio)
-end
-
-local function applyStraightened(trace, catalog, photo, before, dimensions, swapAxes, bounds, targetRatio)
-    local photoId = photo.localIdentifier
-    local reference = cropBounds(before)
-    local angle = before.CropAngle
-    local snapshot = before
-    local finalSettings, finalMatch, previousBounds
-    for iteration = 1, maxStraightenAttempts do
-        local attempt = string.format("Straighten attempt %d/%d: ", iteration, maxStraightenAttempts)
-        bounds = fitRotatedImage(bounds, dimensions.width, dimensions.height, swapAxes, angle)
-        if not bounds then
-            trace(attempt .. "Crop stopped: no centered bounds inside the rotated image model")
-            break
-        end
-        if previousBounds and sameBounds(bounds, previousBounds, boundsTolerance) then
-            trace(attempt .. "Crop correction stopped: modeled bounds are unchanged")
-            break
-        end
-        logBounds(trace, attempt .. "Requested bounds", bounds, angle)
-        local wrote, delayed, matches, cropWidth, cropHeight =
-            applyAndRead(trace, catalog, photo, photoId, bounds, targetRatio, attempt, snapshot)
-        finalSettings = delayed
-        if not wrote then
-            break
-        end
-        finalMatch = matches
-        if not sameCrop(delayed, snapshot, bounds, boundsTolerance) then
-            trace(attempt .. "Crop correction stopped: readback angle, orientation or bounds differ from the request")
-            -- A ratio match on an altered frame cannot confirm the requested crop.
-            if matches then finalMatch = nil end
-            break
-        end
-        if matches ~= false or iteration == maxStraightenAttempts then
-            break
-        end
-        if not isActiveCrop(catalog, photoId) then
-            trace(attempt .. "Crop correction stopped: crop tool or target photo changed")
-            break
-        end
-        local measured = cropBounds(delayed)
-        snapshot, previousBounds = delayed, bounds
-        bounds = fitUsingMeasurement(reference, swapAxes, targetRatio, measured, cropWidth, cropHeight)
-        if not bounds then
-            trace(attempt .. "Crop correction stopped: unusable measured geometry")
-            break
-        end
-    end
-    local verdict = finalMatch == nil and "미확인" or (finalMatch and "일치" or "불일치")
-    logSettings(trace, "Straighten final: 검증=" .. verdict, finalSettings or before)
+    return wrote, delayed, matches
 end
 
 local function crop(trace)
@@ -325,26 +263,35 @@ local function crop(trace)
 
     -- Use the bounds read after opening the crop tool.
     local reference = cropBounds(before)
-    local swapAxes, cropWidth, cropHeight = resolveCropAxes(
-        trace, photo, width, height, reference, before.orientation, angle ~= 0)
+    local radians = math.rad(angle)
+    local cos, sin = math.cos(radians), math.sin(radians)
+    local swapAxes = resolveCropAxes(trace, photo, width, height, reference, before.orientation, cos, sin)
+    if angle ~= 0 then
+        if swapAxes then
+            width, height = height, width
+        end
+        trace(string.format("Straighten model: opposite sensor vertices; angle=%g sensor=%gx%g",
+            angle, width, height))
+        local bounds, targetRatio = straightenedBounds.fit(width, height, reference, swapAxes, cos, sin)
+        if not bounds then
+            trace("Crop skipped: invalid reference geometry or fitted corners outside the sensor")
+            return
+        end
+        logBounds(trace, "Straighten requested bounds", bounds, angle)
+        local wrote, delayed, matches = applyAndRead(
+            trace, catalog, photo, photoId, bounds, targetRatio, "Straighten: ", before)
+        if wrote and not sameCrop(delayed, before, bounds, boundsTolerance) then
+            trace("Straighten readback angle, orientation or bounds differ from the request")
+            if matches then matches = nil end
+        end
+        local verdict = matches == nil and "미확인" or (matches and "일치" or "불일치")
+        logSettings(trace, "Straighten final: 검증=" .. verdict, delayed)
+        return
+    end
+
     local bounds, targetRatio = calculateBounds(width, height, reference, swapAxes)
     if not bounds then
         trace("Crop skipped: reference bounds unavailable or invalid")
-        return
-    end
-    if angle ~= 0 then
-        trace(string.format("Straighten model [미확인]: angle=%g; inverse rotation and proportional crop spans; "
-            .. "maxAttempts=%d pixelTolerance=%g boundsTolerance=%g",
-            angle, maxStraightenAttempts, pixelTolerance, boundsTolerance))
-        if cropWidth then
-            local fitted, target = fitUsingMeasurement(reference, swapAxes, nil, reference, cropWidth, cropHeight)
-            if fitted then
-                bounds, targetRatio = fitted, target
-            end
-        else
-            trace("Straighten model: before-write croppedDimensions unavailable; using original dimensions")
-        end
-        applyStraightened(trace, catalog, photo, before, dimensions, swapAxes, bounds, targetRatio)
         return
     end
     if swapAxes then
