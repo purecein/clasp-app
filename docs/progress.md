@@ -2110,3 +2110,8 @@ bfe201c
 - AC-O3 쓰기 뒤 `croppedDimensions`를 읽어 실제 비율이 4:5(가로면 5:4)인지 로그에 "검증=일치/불일치"로 남긴다
 - AC-O4 계산 테스트에 회전 케이스 추가(사용자 로그 숫자 6336×9504, 회전 → 경계 left/right 쪽이 잘림). 기존 테스트 유지
 - L2-6 결과(Codex, 0.2.4): 축 교환 판단 = ① 기존 크롭이 있으면 croppedDimensions와 경계×dimensions 픽셀 대조 ② 판별 불가(크롭 없음 등)면 orientation 코드 [미확인] 가정(AD/BC/CB/DA = 축 교환, AB/BA/CD/DC = 유지). 원값·근거 로그, 쓰기 후 croppedDimensions로 검증=일치/불일치 로그. Claude 재실행 QA 87 PASS / 0 FAIL
+- L2-6 사용자 확인(2026-11-30): 맞게 나옴. 로그 근거: 크롭 없는 회전 세로 사진 orientation="DA" → 축 교환, croppedDimensions 6336×7920(4:5) 검증=일치 / 가로 orientation="AB" → 유지, 7920×6336(5:4) 일치 / 크롭 있는 사진 croppedDimensions 대조로 판별, 2730×3412(4:5) 일치. orientation 대응 가정 중 "AB"=유지, "DA"=교환은 실기로 확인됨(나머지 코드는 [미확인])
+### L2-7 정리 — 인수 조건 (고정)
+- AC-C1 시험 항목 [A setValue], [B applyDevelopSettings], [C 초기화 후 A]와 A·C 쓰기 코드 제거. 메뉴는 `파일 › 플러그인 추가 기능 › 크롭 4:5`(B) 하나. 승인 예외는 B 한 곳만 남음
+- AC-C2 계산·축 판별·검증 로그·예외 처리 동작은 그대로. 진단 로그는 유지(문제 추적용)
+- AC-C3 테스트·L3 양식에서 A/C 항목 정리. 버전 올림
