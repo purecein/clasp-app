@@ -2175,3 +2175,4 @@ bfe201c
 - AC-Z4 Release 잔재: DeviceDiagnosticsMenu의 #endif 밖 시험 값표, PressFlashCandidate 등 Release에서 호출되지 않는 P7f 시험 타입·상수를 #if DEBUG 안으로(또는 미사용이면 제거). 동작 경로에서 쓰는 것은 그대로. 진단 로그(K1, P7g LED 바이트)는 유지
 - AC-Z5 단위 테스트 추가(ZF-01 취소 경계, ZF-02 경고 유지). Debug·Release 빌드 성공, 전체 테스트 통과, Swift 경고 없음, 범위 밖 변경 없음
 - Z-2 결과: docs/reviews/Z-review-1.md "후속" 절. 테스트 293 통과, Release 빌드 경고 0. 사용자 확인 대기
+- Z-2 사용자 확인(2026-11-30): 1(정지 중 키 순서 취소) 생략 → NOT_VERIFIED(단위 테스트만), 2 ② 실행해 보기 정상(대상 앱 앞으로 옴), 3 키 동작 정상. 판정 PASS

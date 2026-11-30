@@ -208,4 +208,4 @@
 - 수정: ZF-01(일시 정지·설정 창 열림·종료 시 진행·대기 중 키 동작 취소, KeyActionQueue), ZF-02(키별 에코 실패 기록, 해당 키 성공 때만 해제), ZF-07 일부(권한 안내에 앱 열기 예외 문구), Release 잔재(F17 시험 값표·PressFlashCandidate·blink 100/100 시험 상수·미사용 탭 위치 옵션 등을 DEBUG로 이동·제거)
 - 제외: ZF-03(K1 보류), ZF-04(설계 문구, Chat), ZF-05·ZF-06(동작 방식 결정 필요), ZF-07 권한 재감지 시점, 3절 설계 반영 목록(Chat)
 - Claude 검증: xcodebuild test 293 통과·0 실패·Swift 경고 0, Release 빌드 성공·Swift 경고 0. 테스트 변경은 시험 상수 이동에 따른 대체(조건 동일)와 새 회귀 테스트(KeyActionCancellationTests, LEDWriteWarningsTests)
-- 판정: PENDING_MANUAL_VERIFICATION (일시 정지 중 키 순서 취소, ② 실행해 보기 회귀, 권한 문구는 사용자 확인)
+- 판정: PASS (사용자 확인 2026-11-30: ② 실행해 보기 대상 앱 앞으로 옴, 키 동작 정상. 일시 정지 중 키 순서 취소 실기 확인은 사용자가 생략 → NOT_VERIFIED, 단위 테스트로만 확인)
