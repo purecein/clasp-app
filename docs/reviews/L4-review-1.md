@@ -1,6 +1,6 @@
 # L4 인수 검증 1 — PluginManager + 앱 플러그인 화면
 
-- 판정: PENDING_MANUAL_VERIFICATION (자동 검증 통과, 실제 설치·Finder·Lightroom 관찰 남음)
+- 판정: PASS (사용자 확인 1~4 정상, 2026-11-30)
 
 | 인수 조건 | 상태 | 근거 |
 |---|---|---|
