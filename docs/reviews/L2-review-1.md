@@ -1,6 +1,6 @@
 # L2 인수 검증 1 — 크롭 4:5 (L2-1 + L2-2)
 
-- 판정: PENDING_MANUAL_VERIFICATION (Lightroom 실기 확인과 A/B 선택 남음)
+- 판정: PASS (사용자 확인 2026-11-30, 0.2.5, docs/gates/L3-result.md)
 
 | 인수 조건 | 상태 | 근거 |
 |---|---|---|
