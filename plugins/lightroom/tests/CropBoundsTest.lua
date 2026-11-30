@@ -6,16 +6,21 @@ local function assertNear(actual, expected)
     assert(math.abs(actual - expected) <= tolerance, string.format("expected %g, got %g", expected, actual))
 end
 
-local function checkBounds(width, height, expectedRatio)
-    local bounds = assert(calculateBounds(width, height))
+local fullImage = { left = 0, top = 0, right = 1, bottom = 1 }
+
+local function checkBounds(width, height, expectedRatio, reference)
+    local bounds = assert(calculateBounds(width, height, reference))
+    reference = reference or fullImage
     local cropWidth = bounds.right - bounds.left
     local cropHeight = bounds.bottom - bounds.top
-    assert(0 <= bounds.left and bounds.left < bounds.right and bounds.right <= 1)
-    assert(0 <= bounds.top and bounds.top < bounds.bottom and bounds.bottom <= 1)
-    assertNear((bounds.left + bounds.right) / 2, 0.5)
-    assertNear((bounds.top + bounds.bottom) / 2, 0.5)
+    assert(reference.left <= bounds.left and bounds.left < bounds.right and bounds.right <= reference.right)
+    assert(reference.top <= bounds.top and bounds.top < bounds.bottom and bounds.bottom <= reference.bottom)
+    assertNear((bounds.left + bounds.right) / 2, (reference.left + reference.right) / 2)
+    assertNear((bounds.top + bounds.bottom) / 2, (reference.top + reference.bottom) / 2)
     assertNear((width * cropWidth) / (height * cropHeight), expectedRatio)
-    assertNear(math.max(cropWidth, cropHeight), 1)
+    assertNear(math.max(cropWidth / (reference.right - reference.left),
+        cropHeight / (reference.bottom - reference.top)), 1)
+    return bounds
 end
 
 local cases = {
@@ -25,11 +30,34 @@ local cases = {
     { "landscape trims height", 4400, 4000, 5 / 4 },
     { "portrait trims width", 4000, 4400, 4 / 5 },
     { "exact ratio uses full image", 5000, 4000, 5 / 4 },
+    { "explicit uncropped bounds", 6000, 4000, 5 / 4, fullImage },
+    { "landscape crop in a landscape image", 6000, 4000, 5 / 4,
+        { left = 0.125, top = 0.25, right = 0.875, bottom = 0.75 } },
+    { "portrait crop in a portrait image", 4000, 6000, 4 / 5,
+        { left = 0.125, top = 0.125, right = 0.75, bottom = 0.875 } },
+    { "landscape crop touches image edges in a portrait image", 4000, 6000, 5 / 4,
+        { left = 0, top = 0.75, right = 0.75, bottom = 1 } },
+    { "portrait crop touches image edges in a landscape image", 6000, 4000, 4 / 5,
+        { left = 0.75, top = 0, right = 1, bottom = 0.875 } },
+    { "pixel-square crop in a landscape image uses portrait ratio", 6000, 4000, 4 / 5,
+        { left = 0.25, top = 0.125, right = 0.75, bottom = 0.875 } },
 }
 for _, case in ipairs(cases) do
-    checkBounds(case[2], case[3], case[4])
+    local width, height, ratio, reference = case[2], case[3], case[4], case[5]
+    local bounds = checkBounds(width, height, ratio, reference)
+    local repeated = assert(calculateBounds(width, height, bounds))
+    for edge, value in pairs(bounds) do assert(repeated[edge] == value) end
     print("PASS: " .. case[1])
 end
+
+local function checkExactRatio(width, height, ratio, reference)
+    local bounds = checkBounds(width, height, ratio, reference)
+    for edge, value in pairs(reference) do assert(bounds[edge] == value) end
+end
+
+checkExactRatio(4000, 6000, 4 / 5, { left = 0.15, top = 0.25, right = 0.75, bottom = 0.75 })
+checkExactRatio(6000, 4000, 5 / 4, { left = 0.25, top = 0.15, right = 0.75, bottom = 0.75 })
+print("PASS: existing exact 4:5 and 5:4 crops preserve every edge")
 
 assert(calculateBounds(nil, 4000) == nil)
 assert(calculateBounds("4000", 4000) == nil)
@@ -39,3 +67,16 @@ assert(calculateBounds(math.huge, 4000) == nil)
 assert(calculateBounds(4000, 0 / 0) == nil)
 assert(calculateBounds(1e100, 1) == nil)
 print("PASS: invalid dimensions")
+
+for _, reference in ipairs({
+    false,
+    { left = 0, top = 0, right = 1 },
+    { left = 0 / 0, top = 0, right = 1, bottom = 1 },
+    { left = -0.1, top = 0, right = 1, bottom = 1 },
+    { left = 0, top = 0, right = 1, bottom = 1.1 },
+    { left = 0.5, top = 0, right = 0.5, bottom = 1 },
+    { left = 0, top = 0.75, right = 1, bottom = 0.25 },
+}) do
+    assert(calculateBounds(6000, 4000, reference) == nil)
+end
+print("PASS: invalid reference bounds")

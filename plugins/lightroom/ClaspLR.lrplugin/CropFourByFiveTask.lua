@@ -106,19 +106,12 @@ local function crop(trace, method)
     end
 
     local dimensions = photo:getRawMetadata("dimensions") or {}
-    local bounds = calculateBounds(dimensions.width, dimensions.height)
-    if not bounds then
+    local width, height = dimensions.width, dimensions.height
+    if not isFiniteNumber(width) or not isFiniteNumber(height) or width <= 0 or height <= 0 then
         trace("Crop skipped: original dimensions unavailable or invalid")
         return
     end
-    trace(string.format(
-        "Crop input: width=%g height=%g angle=%g",
-        dimensions.width, dimensions.height, angle
-    ))
-    trace(string.format(
-        "Calculated normalized bounds: left=%.9f top=%.9f right=%.9f bottom=%.9f",
-        bounds.left, bounds.top, bounds.right, bounds.bottom
-    ))
+    trace(string.format("Crop input: width=%g height=%g angle=%g", width, height, angle))
 
     if not isTargetPhoto(catalog, photoId) then
         trace("Crop skipped: target photo changed")
@@ -146,6 +139,32 @@ local function crop(trace, method)
         trace("Crop skipped: straighten angle changed or became unavailable before writing")
         return
     end
+
+    -- Use the pre-write snapshot for all methods, including before C resets the crop.
+    local reference = {
+        left = before.CropLeft,
+        top = before.CropTop,
+        right = before.CropRight,
+        bottom = before.CropBottom,
+    }
+    local bounds = calculateBounds(width, height, reference)
+    if not bounds then
+        trace("Crop skipped: reference bounds unavailable or invalid")
+        return
+    end
+    trace(string.format(
+        "Reference normalized bounds: left=%.9f top=%.9f right=%.9f bottom=%.9f",
+        reference.left, reference.top, reference.right, reference.bottom
+    ))
+    trace(string.format(
+        "Reference pixel bounds: left=%.6f top=%.6f right=%.6f bottom=%.6f width=%.6f height=%.6f",
+        reference.left * width, reference.top * height, reference.right * width, reference.bottom * height,
+        (reference.right - reference.left) * width, (reference.bottom - reference.top) * height
+    ))
+    trace(string.format(
+        "Calculated normalized bounds: left=%.9f top=%.9f right=%.9f bottom=%.9f",
+        bounds.left, bounds.top, bounds.right, bounds.bottom
+    ))
 
     local ok, wrote = LrTasks.pcall(writeBounds, trace, method, catalog, photo, photoId, bounds)
     -- Read after the write gate has exited, including when a write raises an error.

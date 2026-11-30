@@ -26,3 +26,6 @@
 - 메뉴: LrExportMenuItems(파일 › 플러그인 추가 기능)로 이동, LrLibraryMenuItems 제거(사용자 승인). C의 resetCrop은 API Reference LrDevelopController.html에 있음(Claude grep)
 - Claude 재실행 QA: 60 PASS / 0 FAIL
 - 실기 근거: 기존 크롭 세로 사진에서 B는 4:5 반영, A는 반영 안 됨 → 기본 방식을 B로 바꾸는 것을 사용자 확인 후 결정
+
+## 추가: L2-5 기존 크롭 영역 기준 (0.2.3)
+- AC-R1~R4: 단위 PASS(Claude 재실행 76 PASS / 0 FAIL). 실기 NOT_VERIFIED

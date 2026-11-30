@@ -4,12 +4,12 @@ return {
     LrToolkitIdentifier = "net.ceinfactory.app.Clasp.lightroom",
     LrPluginName = "ClaspLR",
 
-    VERSION = { major = 0, minor = 2, revision = 2 },
+    VERSION = { major = 0, minor = 2, revision = 3 },
 
     LrExportMenuItems = {
         {
             title = "크롭 4:5",
-            file = "CropFourByFive.lua",
+            file = "CropFourByFiveApply.lua",
         },
         {
             title = "크롭 4:5 [A setValue]",

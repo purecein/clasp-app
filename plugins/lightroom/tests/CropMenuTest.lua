@@ -5,23 +5,25 @@ assert(manifest.LrLibraryMenuItems == nil)
 local menus = manifest.LrExportMenuItems
 assert(#menus == 4)
 assert(menus[1].title == "크롭 4:5")
-assert(menus[2].title == "크롭 4:5 [A setValue]" and menus[2].file == menus[1].file)
-assert(menus[3].title == "크롭 4:5 [B applyDevelopSettings]" and menus[3].file ~= menus[1].file)
+assert(menus[2].title == "크롭 4:5 [A setValue]" and menus[2].file ~= menus[1].file)
+assert(menus[3].title == "크롭 4:5 [B applyDevelopSettings]" and menus[3].file == menus[1].file)
 assert(menus[4].title == "크롭 4:5 [C 초기화 후 A]" and menus[4].file ~= menus[1].file
-    and menus[4].file ~= menus[3].file)
+    and menus[4].file ~= menus[2].file)
 assert(manifest.LrSdkVersion == 16 and manifest.LrSdkMinimumVersion == 6)
 assert(manifest.LrPluginName == "ClaspLR")
 assert(manifest.LrToolkitIdentifier == "net.ceinfactory.app.Clasp.lightroom")
-print("PASS: menu registration and default A dispatch")
+print("PASS: menu registration and default B dispatch")
 
 local fields = { "CropLeft", "CropTop", "CropRight", "CropBottom" }
-local methods = { "A setValue", "A setValue", "B applyDevelopSettings", "C 초기화 후 A" }
+local methods = { "B applyDevelopSettings", "A setValue", "B applyDevelopSettings", "C 초기화 후 A" }
 local writeCases = {
-    { "default A from Library", menu = 1, switches = 1, writes = 4 },
+    { "default B from Library on cropped landscape", menu = 1, switches = 1, gate = 1, writes = 1 },
     { "explicit A already in Develop", menu = 2, module = "develop", writes = 4 },
     { "B from Library", menu = 3, switches = 1, gate = 1, writes = 1 },
     { "B already in Develop", menu = 3, module = "develop", gate = 1, writes = 1 },
-    { "default A from Develop on uncropped landscape", module = "develop", uncropped = true, writes = 4 },
+    { "default B from Develop on uncropped landscape", module = "develop", uncropped = true, gate = 1, writes = 1 },
+    { "default B from Develop on cropped portrait", module = "develop", portrait = true, gate = 1, writes = 1 },
+    { "default B preserves fitted portrait edges", module = "develop", portrait = true, fitted = true, gate = 1, writes = 1 },
     { "B on uncropped portrait", menu = 3, module = "develop", portrait = true, uncropped = true, gate = 1, writes = 1 },
     { "C on uncropped portrait", menu = 4, module = "develop", portrait = true, uncropped = true, resets = 1, writes = 4 },
     { "A exposes deferred portrait bounds after sleep", menu = 2, module = "develop", portrait = true,
@@ -29,17 +31,20 @@ local writeCases = {
     { "B passes portrait bounds together", menu = 3, module = "develop", portrait = true, gate = 1, writes = 1 },
     { "C resets before writing portrait bounds", menu = 4, module = "develop", portrait = true, resets = 1, writes = 4 },
     { "C resets before writing landscape bounds", menu = 4, module = "develop", resets = 1, writes = 4 },
+    { "A uses crop after opening tool", menu = 2, changedBounds = true, writes = 4 },
+    { "default B uses crop after opening tool", changedBounds = true, gate = 1, writes = 1 },
+    { "C uses crop after opening tool and before reset", menu = 4, changedBounds = true, resets = 1, writes = 4 },
     { "C stops if the tool closes after reset", menu = 4, module = "develop", resets = 1,
         closeAfterReset = true, log = "Crop write stopped" },
     { "C reads after reset error", menu = 4, module = "develop", resets = 1, failReset = true, error = "mock reset error" },
-    { "A stops on SDK error and reads partial write", writes = 2, failA = true, error = "mock setValue error" },
-    { "A stops on tool change and reads partial write", writes = 1, closeAfterEdge = true, log = "Crop write stopped" },
+    { "A stops on SDK error and reads partial write", menu = 2, writes = 2, failA = true, error = "mock setValue error" },
+    { "A stops on tool change and reads partial write", menu = 2, writes = 1, closeAfterEdge = true, log = "Crop write stopped" },
     { "B reads after rejected gate", menu = 3, gate = 1, writes = 1, rejectGate = true, error = "mock rejected gate" },
     { "B reads after busy gate", menu = 3, gate = 1, busyGate = true, error = "mock busy gate" },
     { "B skips if target changes in gate", menu = 3, gate = 1, changeInGate = true, log = "Crop write stopped" },
-    { "A readback error remains visible", writes = 4, failRead = true, error = "mock readback error" },
-    { "A delayed readback error remains visible", writes = 4, failDelayed = true, error = "mock delayed readback error" },
-    { "A preserves write error across readback failures", writes = 2, failA = true, failRead = true,
+    { "A readback error remains visible", menu = 2, writes = 4, failRead = true, error = "mock readback error" },
+    { "A delayed readback error remains visible", menu = 2, writes = 4, failDelayed = true, error = "mock delayed readback error" },
+    { "A preserves write error across readback failures", menu = 2, writes = 2, failA = true, failRead = true,
         failDelayed = true, error = "mock setValue error" },
 }
 local skipCases = {
@@ -48,11 +53,13 @@ local skipCases = {
     { "straightened", angle = -4.25, log = "photo is straightened (angle=-4.25)" },
     { "unknown angle", angle = false, log = "straighten angle unavailable" },
     { "bad dimensions", width = 0, log = "dimensions unavailable or invalid" },
-    { "target changed before switching", targetChangesOn = 2, calculated = true, log = "target photo changed" },
-    { "target changed after switching", targetChangesOn = 3, calculated = true, switches = 1, log = "target photo unavailable after switching" },
-    { "Develop unavailable after switching", failedSwitch = true, calculated = true, switches = 1, log = "Develop or target photo unavailable after switching" },
-    { "crop tool unavailable", failedTool = true, calculated = true, switches = 1, tool = 1, log = "crop tool or target photo unavailable" },
-    { "angle changed before write", changedAngle = true, calculated = true, switches = 1, tool = 1, before = true, log = "straighten angle changed" },
+    { "target changed before switching", targetChangesOn = 2, input = true, log = "target photo changed" },
+    { "target changed after switching", targetChangesOn = 3, input = true, switches = 1, log = "target photo unavailable after switching" },
+    { "Develop unavailable after switching", failedSwitch = true, input = true, switches = 1, log = "Develop or target photo unavailable after switching" },
+    { "crop tool unavailable", failedTool = true, input = true, switches = 1, tool = 1, log = "crop tool or target photo unavailable" },
+    { "angle changed before write", changedAngle = true, input = true, switches = 1, tool = 1, before = true, log = "straighten angle changed" },
+    { "boundary unavailable before write", missingBoundary = true, input = true, switches = 1, tool = 1,
+        before = true, log = "reference bounds unavailable or invalid" },
 }
 
 local function runCase(case, menuIndex, attemptsWrite)
@@ -62,13 +69,25 @@ local function runCase(case, menuIndex, attemptsWrite)
     local inTask, inGate, task, pending, immediate
     local sleeps, resets = 0, 0
     local switches, tools, targetReads, reads, writes, gates = 0, 0, 0, 0, 0, 0
-    local settings = { CropAngle = case.angle or 0, CropLeft = 0.1, CropTop = 0.2, CropRight = 0.8, CropBottom = 0.9 }
+    local width = case.width or (case.portrait and 4000 or 6000)
+    local height = case.portrait and 6000 or 4000
+    local reference = { 0.1, 0.2, 0.8, 0.9 }
+    local expected = case.portrait and { 0.1, 31 / 120, 0.8, 101 / 120 } or { 19 / 120, 0.2, 89 / 120, 0.9 }
     if case.uncropped then
-        settings.CropLeft, settings.CropTop, settings.CropRight, settings.CropBottom = 0, 0, 1, 1
+        reference = { 0, 0, 1, 1 }
+        expected = case.portrait and { 0, 1 / 12, 1, 11 / 12 } or { 1 / 12, 0, 11 / 12, 1 }
+    elseif case.fitted then
+        reference = { 0.15, 0.25, 0.75, 0.75 }
+        expected = reference
     end
-    local expectedBounds = case.portrait
-        and { CropLeft = 0, CropTop = 1 / 12, CropRight = 1, CropBottom = 11 / 12 }
-        or { CropLeft = 1 / 12, CropTop = 0, CropRight = 11 / 12, CropBottom = 1 }
+    local settings = { CropAngle = case.angle or 0 }
+    local expectedBounds = {}
+    for index, key in ipairs(fields) do settings[key] = reference[index] end
+    if case.changedBounds then
+        reference = { 0.25, 0.125, 0.5, 0.875 }
+        expected = { 0.25, 0.265625, 0.5, 0.734375 }
+    end
+    for index, key in ipairs(fields) do expectedBounds[key] = expected[index] end
     local deferred = {}
     if case.angle == false then settings.CropAngle = nil end
     local logs = {}
@@ -79,12 +98,13 @@ local function runCase(case, menuIndex, attemptsWrite)
             assert(inTask)
             if key == "isVideo" then return case.video == true end
             assert(key == "dimensions")
-            return { width = case.width or (case.portrait and 4000 or 6000), height = case.portrait and 6000 or 4000 }
+            return { width = width, height = height }
         end,
         getDevelopSettings = function()
             assert(inTask and not inGate)
             reads = reads + 1
             if reads == 2 and case.changedAngle then settings.CropAngle = 2 end
+            if reads == 2 and case.missingBoundary then settings.CropBottom = nil end
             if reads == 3 and case.failRead then error("mock readback error", 0) end
             if reads == 4 and case.failDelayed then error("mock delayed readback error", 0) end
             local copy = {}
@@ -98,6 +118,7 @@ local function runCase(case, menuIndex, attemptsWrite)
             local count = 0
             for key, value in pairs(values) do
                 assert(expectedBounds[key] and math.abs(value - expectedBounds[key]) < 1e-9)
+                if case.fitted then assert(value == expectedBounds[key]) end
                 count = count + 1
             end
             assert(count == 4)
@@ -149,6 +170,9 @@ local function runCase(case, menuIndex, attemptsWrite)
                 assert(inTask and module == "develop" and name == "crop")
                 tools = tools + 1
                 if not case.failedTool then tool = name end
+                if case.changedBounds then
+                    for index, key in ipairs(fields) do settings[key] = reference[index] end
+                end
             end,
             getSelectedTool = function()
                 assert(inTask and module == "develop")
@@ -229,12 +253,8 @@ local function runCase(case, menuIndex, attemptsWrite)
     assert(resets == (case.resets or 0))
     local log = table.concat(logs, "\n")
     if case.log then assert(logs[#logs]:find(case.log, 1, true), log) end
-    if attemptsWrite or case.calculated then
-        local input = case.portrait and "width=4000 height=6000 angle=0" or "width=6000 height=4000 angle=0"
-        local calculated = case.portrait and "left=0.000000000 top=0.083333333 right=1.000000000 bottom=0.916666667"
-            or "left=0.083333333 top=0.000000000 right=0.916666667 bottom=1.000000000"
-        assert(log:find(input, 1, true), log)
-        assert(log:find(calculated, 1, true), log)
+    if attemptsWrite or case.input then
+        assert(log:find(string.format("Crop input: width=%g height=%g angle=0", width, height), 1, true), log)
     end
     if attemptsWrite then
         assert(reads == 4 and sleeps == 1)
@@ -242,17 +262,26 @@ local function runCase(case, menuIndex, attemptsWrite)
             if failed then return "left=unavailable top=unavailable right=unavailable bottom=unavailable angle=unavailable" end
             return string.format("left=%.9g top=%.9g right=%.9g bottom=%.9g angle=0", left, top, right, bottom)
         end
-        local initial = case.uncropped and formatBounds(false, 0, 0, 1, 1) or formatBounds(false, 0.1, 0.2, 0.8, 0.9)
-        local before = assert(log:find("Before write: " .. initial, 1, true), log)
-        local after = assert(log:find("After write: " .. formatBounds(case.failRead, unpack(immediate)), before + 1, true), log)
+        local normalized = "left=%.9f top=%.9f right=%.9f bottom=%.9f"
+        local left, top, right, bottom = unpack(reference)
+        local pixels = string.format(
+            "left=%.6f top=%.6f right=%.6f bottom=%.6f width=%.6f height=%.6f",
+            left * width, top * height, right * width, bottom * height, (right - left) * width, (bottom - top) * height
+        )
+        local before = assert(log:find("Before write: " .. formatBounds(false, unpack(reference)), 1, true), log)
+        local ref = assert(log:find("Reference normalized bounds: " .. normalized:format(unpack(reference)), before + 1, true), log)
+        local px = assert(log:find("Reference pixel bounds: " .. pixels, ref + 1, true), log)
+        local calculated = assert(log:find("Calculated normalized bounds: " .. normalized:format(unpack(expected)), px + 1, true), log)
+        local after = assert(log:find("After write: " .. formatBounds(case.failRead, unpack(immediate)), calculated + 1, true), log)
         local delayed = formatBounds(case.failDelayed, settings.CropLeft, settings.CropTop,
             settings.CropRight, settings.CropBottom)
         assert(log:find("After 0.25 s delay: " .. delayed, after + 1, true), log)
         if case.resets then
-            assert(log:sub(before, after):find("Resetting crop angle and frame", 1, true), log)
+            assert(log:sub(calculated, after):find("Resetting crop angle and frame", 1, true), log)
         end
     else
         assert(sleeps == 0 and not log:find("After write", 1, true) and not log:find("After 0.25 s delay", 1, true), log)
+        assert(not log:find("Calculated normalized bounds", 1, true), log)
         if case.before then assert(reads == 2 and log:find("Before write:", 1, true), log) end
     end
     print("PASS: " .. method .. " / " .. case[1])
