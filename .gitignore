@@ -3,3 +3,26 @@ xcuserdata/
 DerivedData/
 build/
 *.xcuserstate
+
+# 서명·인증서·비밀 정보
+*.p12
+*.cer
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+
+# Claude Code 개인 설정
+.claude/settings.local.json
+
+# 빌드 산출물
+*.xcarchive
+*.ipa
+*.dSYM/
+*.dSYM.zip
+
+# 문서 (로컬 전용, 설계 문서만 올림)
+/docs/*
+!/docs/clasp-design.md

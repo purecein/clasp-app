@@ -1,0 +1,47 @@
+{
+  "fill" : {
+    "automatic-gradient" : "extended-srgb:0.00000,0.53333,1.00000,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "Upper Left.svg",
+          "name" : "Upper Left"
+        },
+        {
+          "image-name" : "Upper Right.svg",
+          "name" : "Upper Right"
+        },
+        {
+          "image-name" : "Middle Left.svg",
+          "name" : "Middle Left"
+        },
+        {
+          "image-name" : "Lower Left.svg",
+          "name" : "Lower Left"
+        },
+        {
+          "image-name" : "Lower Right.svg",
+          "name" : "Lower Right"
+        }
+      ],
+      "lighting" : "individual",
+      "name" : "Clasp Keycaps",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}
